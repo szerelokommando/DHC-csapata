@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT, summary TEXT, transcript TEXT, consent INTEGER NOT NULL CHECK(consent=1)); CREATE INDEX IF NOT EXISTS idx_leads_created_at ON leads(created_at);
