@@ -83,8 +83,8 @@ export default {
     if (url.pathname === "/api/chat") {
       if (!env.GEMINI_API_KEY) return json({ error: "Az AI API-kulcs még nincs beállítva." }, 503, headers);
 
-      const history = Array.isArray(body.history) ? body.history.slice(-40) : [];
-      if (!history.length || JSON.stringify(history).length > 48000) {
+      const history = Array.isArray(body.history) ? body.history.slice(-24) : [];
+      if (!history.length || JSON.stringify(history).length > 24000) {
         return json({ error: "Üres vagy túl hosszú beszélgetés." }, 400, headers);
       }
 
@@ -92,7 +92,7 @@ export default {
         .filter(m => m && (m.role === "user" || m.role === "model"))
         .map(m => ({
           role: m.role,
-          parts: [{ text: String(m.parts?.[0]?.text || "").slice(0, 1200) }]
+          parts: [{ text: String(m.parts?.[0]?.text || "").slice(0, 900) }]
         }))
         .filter(m => m.parts[0].text.trim());
 
@@ -110,9 +110,9 @@ export default {
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: SYSTEM }] },
               contents,
-              generationConfig: { temperature: 0.35, maxOutputTokens: 420 }
+              generationConfig: { temperature: 0.35, maxOutputTokens: 320 }
             }),
-            signal: AbortSignal.timeout(25000)
+            signal: AbortSignal.timeout(55000)
           }
         );
 
