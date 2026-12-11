@@ -1,0 +1,12 @@
+name = "dhc-ai-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dhc-leads"
+database_id = "PASTE_YOUR_D1_DATABASE_ID_HERE"
+
+[vars]
+GEMINI_MODEL = "gemini-2.5-flash"
+ALLOWED_ORIGINS = "https://szerelokommando.github.io"
