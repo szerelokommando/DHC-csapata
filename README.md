@@ -1,13 +1,19 @@
 # DHC – Dirty House Cleaning
 
-A DHC bemutatkozó weboldalának GitHub Pages változata.
+A DHC nyilvános, többoldalas weboldala és az AI-alapú igényfelmérő forráskódja.
 
-## Közzététel
+**Élő oldal:** https://szerelokommando.github.io/DHC-csapata/
 
-A GitHub repositoryban nyisd meg a **Settings → Pages** menüt, majd a Build and deployment résznél válaszd a **Deploy from a branch** lehetőséget, branch: `main`, folder: `/ (root)`, majd Save.
+## Tartalom
+- Többoldalas, mobilbarát weboldal
+- Szolgáltatások, céges partnerek, referenciák, karrier, kapcsolat
+- AI-ajánlatkérő felület
+- Cloudflare Worker backend és D1 adatbázisséma
 
-A weboldal ezután a `https://szerelokommando.github.io/DHC-csapata/` címen lesz elérhető, amint a GitHub Pages publikálta.
+## AI telepítése
+A chat csak a Cloudflare Worker és a Gemini API-kulcs beállítása után működik. Részletes útmutató: [README-TELEPITES.md](README-TELEPITES.md).
+
+Az API-kulcsot tilos a GitHubra vagy a böngészőben futó JavaScriptbe feltölteni. A weboldal jelenleg még nem kapcsolódik működő Workerhez.
 
 ## Fontos
-
-Ez a jelenleg feltöltött statikus bemutatkozó oldal. A beszélgető AI és az ajánlatkérések adatbázisos fogadása külön backend (Cloudflare Worker + D1) telepítést igényel. A jelenlegi oldalon az ajánlatkérés e-mailben működik.
+Az adatkezelési oldal tervezet, nem végleges jogi dokumentum. Éles ügyféladat-kezelés előtt ki kell tölteni a vállalkozás hivatalos adatait, meg kell határozni a jogalapot és a megőrzési időt, valamint ellenőrizni kell a külső AI-szolgáltató adatkezelési feltételeit.
