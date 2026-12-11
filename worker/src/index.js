@@ -110,7 +110,7 @@ export default {
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: SYSTEM }] },
               contents,
-              generationConfig: { temperature: 0.35, maxOutputTokens: 320 }
+              generationConfig: { temperature: 0.35, maxOutputTokens: 512 }
             }),
             signal: AbortSignal.timeout(55000)
           }
@@ -128,6 +128,10 @@ export default {
         }
 
         const candidate = data.candidates?.[0];
+        if (candidate?.finishReason === "MAX_TOKENS") {
+          console.error("Gemini output reached token limit", JSON.stringify({ finishReason: candidate.finishReason, model }));
+          return json({ error: "Az AI válasza technikai okból félbeszakadt. Kérjük, küldje el újra az utolsó üzenetét." }, 502, headers);
+        }
         const raw = candidate?.content?.parts?.map(part => part.text || "").join("") || "";
         if (!raw.trim()) {
           console.error("Gemini returned no text", JSON.stringify({
