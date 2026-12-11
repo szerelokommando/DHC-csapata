@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://szerelokommando.github.io/DHC-csapata/sitemap.xml
