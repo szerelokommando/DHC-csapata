@@ -83,8 +83,8 @@ export default {
     if (url.pathname === "/api/chat") {
       if (!env.GEMINI_API_KEY) return json({ error: "Az AI API-kulcs még nincs beállítva." }, 503, headers);
 
-      const history = Array.isArray(body.history) ? body.history.slice(-24) : [];
-      if (!history.length || JSON.stringify(history).length > 24000) {
+      const history = Array.isArray(body.history) ? body.history.slice(-40) : [];
+      if (!history.length || JSON.stringify(history).length > 48000) {
         return json({ error: "Üres vagy túl hosszú beszélgetés." }, 400, headers);
       }
 
