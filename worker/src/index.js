@@ -138,10 +138,10 @@ export default {
         }
 
         const ready = raw.includes("[DHC_LEAD_READY]");
-        const internalMatch = raw.match(/\\[\\[DHC_INTERNAL:([\\s\\S]*?)\\]\\]/);
+        const internalMatch = raw.match(/\[\[DHC_INTERNAL:([\s\S]*?)\]\]/);
         const internalAnalysis = internalMatch ? internalMatch[1].trim() : "";
-        const reply = raw.replace(/\\[\\[DHC_INTERNAL:[\\s\\S]*?\\]\\]/, "").replace("[DHC_LEAD_READY]", "").trim();
-        const leadSummary = ready ? reply + (internalAnalysis ? "\\n\\nDHC BELSŐ MEGJEGYZÉS: " + internalAnalysis : "") : "";
+        const reply = raw.replace(/\[\[DHC_INTERNAL:[\s\S]*?\]\]/, "").replace("[DHC_LEAD_READY]", "").trim();
+        const leadSummary = ready ? reply + (internalAnalysis ? "\n\nDHC BELSŐ MEGJEGYZÉS: " + internalAnalysis : "") : "";
         return json({ reply, leadReady: ready, summary: leadSummary }, 200, headers);
       } catch (error) {
         console.error("Gemini connection error", error?.name, error?.message);
