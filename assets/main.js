@@ -1,0 +1,1 @@
+(()=>{const y=document.querySelector("[data-year]");if(y)y.textContent=new Date().getFullYear();const b=document.querySelector(".menu"),n=document.querySelector("nav");if(b&&n)b.addEventListener("click",()=>n.classList.toggle("open"));})();
