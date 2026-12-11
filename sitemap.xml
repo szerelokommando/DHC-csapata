@@ -1,2 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://szerelokommando.github.io/DHC-csapata/</loc></url></urlset>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://szerelokommando.github.io/DHC-csapata/</loc></url>
+  <url><loc>https://szerelokommando.github.io/DHC-csapata/szolgaltatasok.html</loc></url>
+  <url><loc>https://szerelokommando.github.io/DHC-csapata/cegeknek.html</loc></url>
+  <url><loc>https://szerelokommando.github.io/DHC-csapata/referenciak.html</loc></url>
+  <url><loc>https://szerelokommando.github.io/DHC-csapata/ajanlatkeres.html</loc></url>
+  <url><loc>https://szerelokommando.github.io/DHC-csapata/karrier.html</loc></url>
+  <url><loc>https://szerelokommando.github.io/DHC-csapata/kapcsolat.html</loc></url>
+  <url><loc>https://szerelokommando.github.io/DHC-csapata/adatkezeles.html</loc></url>
+</urlset>
