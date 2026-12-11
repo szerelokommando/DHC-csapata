@@ -130,7 +130,7 @@ export default {
         const candidate = data.candidates?.[0];
         if (candidate?.finishReason === "MAX_TOKENS") {
           console.error("Gemini output reached token limit", JSON.stringify({ finishReason: candidate.finishReason, model }));
-          return json({ error: "Az AI válasza technikai okból félbeszakadt. Kérjük, küldje el újra az utolsó üzenetét." }, 502, headers);
+          return json({ reply: "Egy percet kérek, mindjárt folytatom az ajánlatkérést.", leadReady: false, summary: "" }, 200, headers);
         }
         const raw = candidate?.content?.parts?.map(part => part.text || "").join("") || "";
         if (!raw.trim()) {
