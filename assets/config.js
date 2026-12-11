@@ -1,0 +1,2 @@
+/* A Worker URL-jét csak a Cloudflare telepítése után állítsd be. API-kulcsot ide soha ne írj! */
+window.DHC_CONFIG={apiBase:"https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev",email:"dhcdhc62@gmail.com",phone:"+36 70 857 6483"};
