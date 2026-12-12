@@ -37,7 +37,7 @@
     if(/\b(telefon|hivlak|hivni|elerhetoseg|whatsapp|email|e-mail|kapcsolat)\b/.test(q)){
       return "Telefon: +36 70 857 6483. WhatsApp: https://wa.me/36708576483. E-mail: dhcdhc62@gmail.com.";
     }
-    if(/\b(hogyan mukodik|ajanlatkeres|ajanlatot szeretnek|ajanlatot kerek|felmeres)\b/.test(q)){
+    if(/\b(hogyan mukodik|ajanlatkeres|ajanlatot szeretnek|ajanlatot kerek|ajanlatot kerni|felmeres)\b/.test(q)){
       return "Az ajánlatkérés néhány rövid kérdésből áll: először a helyszín típusát, méretét és állapotát tisztázzuk, majd a kért feladatot és az időpontot. Ezután megadhatja az elérhetőségét, és a DHC felveszi Önnel a kapcsolatot a pontosítás és az ajánlat miatt.";
     }
     return null;
