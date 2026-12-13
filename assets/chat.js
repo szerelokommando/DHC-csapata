@@ -1,127 +1,49 @@
 (()=>{
-  const $=s=>document.querySelector(s);
-  const form=$("#chat-form"),input=$("#chat-text"),messages=$("#chat-messages"),quick=$("#quick-replies"),status=$("#chat-status");
-  if(!form||!input||!messages)return;
-  let history=[],finished=false,busy=false;
-
-  function add(text,who){
-    const p=document.createElement("p");
-    p.className="bubble "+who;
-    p.textContent=text;
-    messages.appendChild(p);
-    messages.scrollTop=messages.scrollHeight;
-  }
-
-  // Gyors, előre ellenőrzött válaszok. Ezekhez nem kell AI-hívás,
-  // ezért a gyakori kérdések akkor is azonnal megválaszolhatók, ha a Gemini lassú.
-  function instantAnswer(text){
-    const q=text.toLocaleLowerCase("hu").normalize("NFD").replace(/[\u0300-\u036f]/g,"");
-    if(/\b(arak|arlista|mennyibe|mennyiert|mennyi az ara|dijak|araink)\b/.test(q)){
-      return "A DHC tájékoztató induló árai: alaptakarítás 700 Ft/m²-től, nagytakarítás 1 300 Ft/m²-től, költözés utáni 1 500 Ft/m²-től, felújítás utáni 2 000 Ft/m²-től, prémium 2 500 Ft/m²-től. A teljes lakástakarítás minimumdíja 40 000 Ft. A pontos ajánlathoz az ingatlan mérete és állapota is szükséges.";
-    }
-    if(/\b(ablak|ablaktisztitas|uvegfelulet)\b/.test(q) && /\b(ar|mennyibe|mennyiert|dij|kerul)\b/.test(q)){
-      return "Az ablaktisztítás induló ára 1 200 Ft/m², az üvegfelület mérete alapján. Kizárólagos ablaktisztításnál Budapesten, körülbelül 30 percen belüli helyszín esetén 28 000 Ft minimumdíj érvényes. Hány négyzetméter üvegfelületről és melyik településről van szó?";
-    }
-    if(/\b(afa|áfa|afamentes|szamla|szamlaz)\b/.test(q)){
-      return "A DHC alanyi adómentes vállalkozásként számláz, ezért az ajánlatban nem számítunk fel külön ÁFÁ-t. A számlát a vállalkozás nevében állítjuk ki.";
-    }
-    if(/\b(hol dolgoztok|milyen teruleten|melyik varos|kiszallas|kiszalltok|teruleti hataly|pest megye|budapest)\b/.test(q)){
-      return "Budapesti és Pest vármegyei megkereséseket fogadunk. A pontos helyszín és a munka jellege alapján egyeztetjük, hogy vállalható-e a feladat.";
-    }
-    if(/\b(ceges|iroda|etterem|uzlet|tarsashaz|rendszeres|heti takaritas|havi takaritas)\b/.test(q)){
-      return "Céges, irodai, éttermi, üzlethelyiségi, társasházi és rendszeres takarítást is felmérünk. Ezekre nem automatikusan a lakossági négyzetméterárat alkalmazzuk: a terület, a gyakoriság és a feladatlista alapján egyedi ajánlatot készítünk.";
-    }
-    if(/\b(mikor tudtok|mikor jottok|szabad idopont|idopont|azonnal|surgos|holnap|hetvegen)\b/.test(q)){
-      return "Az időpontot a helyszín és a munka terjedelmének ismeretében tudjuk egyeztetni. Írja meg, melyik településen van a helyszín, és mikorra szeretné a takarítást.";
-    }
-    if(/\b(telefon|hivlak|hivni|elerhetoseg|whatsapp|email|e-mail|kapcsolat)\b/.test(q)){
-      return "Telefon: +36 70 857 6483. WhatsApp: https://wa.me/36708576483. E-mail: dhcdhc62@gmail.com.";
-    }
-    if(/\b(hogyan mukodik|ajanlatkeres|ajanlatot szeretnek|ajanlatot kerek|ajanlatot kerni|felmeres)\b/.test(q)){
-      return "Az ajánlatkérés néhány rövid kérdésből áll: először a helyszín típusát, méretét és állapotát tisztázzuk, majd a kért feladatot és az időpontot. Ezután megadhatja az elérhetőségét, és a DHC felveszi Önnel a kapcsolatot a pontosítás és az ajánlat miatt.";
-    }
-    return null;
-  }
-
-  function leadForm(summary){
-    const f=document.createElement("form");
-    f.className="lead-form";
-    f.innerHTML='<h3>Kapcsolattartási adatok</h3><label>Név<input name="name" required maxlength="100"></label><label>Telefonszám<input name="phone" required maxlength="40"></label><label>E-mail (nem kötelező)<input name="email" type="email" maxlength="150"></label><label class="consent"><input name="consent" type="checkbox" required> Hozzájárulok, hogy a DHC a megkeresésem megválaszolásához kezelje az adataimat.</label><button class="button" type="submit">Ajánlatkérés elküldése</button>';
-    messages.appendChild(f);
-    f.addEventListener("submit",async e=>{
-      e.preventDefault();
-      const button=f.querySelector("button");
-      button.disabled=true;
-      status.textContent="Ajánlatkérés küldése…";
-      const fd=new FormData(f);
-      try{
-        const r=await fetch(window.DHC_CONFIG.apiBase+"/api/lead",{
-          method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({name:fd.get("name"),phone:fd.get("phone"),email:fd.get("email"),consent:fd.get("consent")==="on",summary,transcript:history})
-        });
-        const d=await r.json();
-        if(!r.ok)throw Error(d.error||"Beküldési hiba");
-        f.innerHTML="<b>Köszönjük! Az ajánlatkérés rögzítése sikerült.</b>";
-        status.textContent="A DHC megkapta az ajánlatkérést.";
-      }catch(err){
-        button.disabled=false;
-        status.textContent="Nem sikerült elküldeni: "+err.message+" Kérjük, próbálja újra.";
-      }
-    });
-  }
-
-  async function send(text){
-    if(!text||finished||busy)return;
-    busy=true;
-    const sendButton=form.querySelector('button[type="submit"]');
-    if(sendButton)sendButton.disabled=true;
-    add(text,"user");
-    history.push({role:"user",parts:[{text}]});
-    input.value="";
-    if(quick)quick.hidden=true;
-    const canned=instantAnswer(text);
-    if(canned){
-      add(canned,"assistant");
-      history.push({role:"model",parts:[{text:canned}]});
-      status.textContent="";
-      busy=false;
-      if(sendButton)sendButton.disabled=false;
-      input.focus();
-      return;
-    }
-    status.textContent="Az asszisztens válaszol…";
-    try{
-      const base=window.DHC_CONFIG?.apiBase;
-      if(!base||base.includes("YOUR-WORKER"))throw Error("Az AI háttér még nincs telepítve.");
-      const r=await fetch(base+"/api/chat",{
-        method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({history:history.slice(-40)}),
-        signal:AbortSignal.timeout(45000)
-      });
-      const d=await r.json();
-      if(!r.ok)throw Error(d.error||"Átmeneti hiba.");
-      add(d.reply,"assistant");
-      history.push({role:"model",parts:[{text:d.reply}]});
-      status.textContent="";
-      if(d.leadReady){
-        finished=true;
-        status.textContent="Az igényfelmérés elkészült. Adja meg az elérhetőségét.";
-        leadForm(d.summary||d.reply);
-      }
-    }catch(e){
-      if(history.at(-1)?.role==="user"&&history.at(-1)?.parts?.[0]?.text===text)history.pop();
-      add("Az AI jelenleg nem érhető el. "+e.message+" Kérjük, próbálja újra később, vagy írjon közvetlenül a dhcdhc62@gmail.com címre.","assistant");
-      status.textContent="";
-    }finally{
-      busy=false;
-      if(sendButton)sendButton.disabled=false;
-      input.focus();
-    }
-  }
-
-  form.addEventListener("submit",e=>{e.preventDefault();send(input.value.trim());});
-  quick?.addEventListener("click",e=>{
-    const b=e.target.closest("[data-reply]");
-    if(b)send(b.dataset.reply);
-  });
+const $=s=>document.querySelector(s);
+const root=$("#wizard-content"),next=$("#next-btn"),back=$("#back-btn"),label=$("#step-label"),bar=$("#progress-bar"),status=$("#wizard-status");
+if(!root||!next)return;
+const state={place:"",kind:"",area:"",glass:"",condition:"",location:"",when:"",frequency:"",extras:[],contact:"",name:"",phone:"",email:"",consent:false};
+let step=0;
+const placeOptions=[["Lakás","Lakás"],["Családi ház","Családi ház"],["Iroda","Iroda"],["Üzlet / üzlethelyiség","Üzlet / üzlethelyiség"],["Étterem / konyha","Étterem / konyha"],["Társasház","Társasház"],["Építkezés / felújítás","Építkezés / felújítás"],["Egyéb helyszín","Egyéb helyszín"]];
+const kinds=[["Alaptakarítás",700],["Nagytakarítás",1300],["Költözés utáni takarítás",1500],["Felújítás utáni takarítás",2000],["Prémium takarítás",2500],["Extrém takarítás",2800],["Extrém takarítás fertőtlenítéssel",3500],["Kizárólag ablaktisztítás",1200]];
+const residential=()=>["Lakás","Családi ház"].includes(state.place);
+const windowsOnly=()=>state.kind==="Kizárólag ablaktisztítás";
+const steps=["Helyszín","Takarítás típusa","Méret","Állapot és feladatok","Helyszín és időpont","Összesítés","Kapcsolat"];
+function options(items,key){return '<div class="choice-grid">'+items.map(([v,sub])=>'<button type="button" class="choice '+(state[key]===v?'selected':'')+'" data-key="'+key+'" data-value="'+v.replace(/"/g,'&quot;')+'"><span>'+v+'</span>'+(sub?'<small>'+sub+'</small>':'')+'</button>').join("")+'</div>'}
+function field(name,title,type="text",placeholder="",value=""){return '<label class="wizard-field">'+title+'<input name="'+name+'" type="'+type+'" placeholder="'+placeholder+'" value="'+String(value).replace(/"/g,'&quot;')+'" '+(type==="number"?'min="1" step="1"':'')+'></label>'}
+function render(){
+label.textContent=(step+1)+". lépés · "+(steps[step]||"Kapcsolat");
+bar.style.width=((step+1)/7*100)+"%";back.hidden=step===0;next.textContent=step===5?"Tovább az adatokhoz":step===6?"Ajánlatkérés elküldése":"Tovább";
+let h="";
+if(step===0){h='<h2>Milyen helyszínen dolgozzunk?</h2><p class="step-help">Válassza ki a takarítandó ingatlan vagy terület típusát.</p>'+options(placeOptions,"place");}
+if(step===1){h='<h2>Milyen takarításra van szükség?</h2><p class="step-help">Az induló árak a lakossági takarításokra vonatkoznak. Céges és nagyobb munkáknál egyedi felmérést készítünk.</p>'+options(kinds.map(([n,p])=>[n,residential()?"": "Egyedi ajánlat"]), "kind");}
+if(step===2){h='<h2>Mekkora a terület?</h2><p class="step-help">'+(windowsOnly()?"Az üvegfelület négyzetméterét adja meg.":"A takarítandó alapterületet adja meg négyzetméterben.")+'</p>'+field(windowsOnly()?"glass":"area",windowsOnly()?"Üvegfelület (m²)":"Alapterület (m²)","number",windowsOnly()?"Például 18":"Például 65",windowsOnly()?state.glass:state.area);}
+if(step===3){h='<h2>Milyen állapotú a terület?</h2><p class="step-help">Ez segít pontosítani a végleges ajánlatot. Az állapot nem jelent automatikus, előre kitalált felárat.</p>'+options([["Enyhén szennyezett"],["Közepesen szennyezett"],["Erősen szennyezett"],["Extrém szennyezett"]],"condition")+'<h3 class="subheading">Van külön kérés?</h3><div class="check-grid">'+["Ablakok tisztítása","Sütő tisztítása","Hűtő tisztítása","Konyha részletes tisztítása","Fürdőszoba / vízkő","Fertőtlenítés","Egyéb speciális feladat"].map(x=>'<label class="check-option"><input type="checkbox" data-extra="'+x+'" '+(state.extras.includes(x)?"checked":"")+'> '+x+'</label>').join("")+'</div>';}
+if(step===4){h='<h2>Hol és mikor lenne a munka?</h2><p class="step-help">A település az esetleges kiszállási feltételek és a vállalhatóság miatt fontos.</p>'+field("location","Település / kerület","text","Például Budapest XIII. kerület",state.location)+'<label class="wizard-field">Mikorra kéri?<select name="when"><option value="">Válasszon</option>'+["Amint lehetséges","1 héten belül","2–4 héten belül","Rugalmas, egyeztetés szerint"].map(x=>'<option '+(state.when===x?'selected':'')+'>'+x+'</option>').join("")+'</select></label><label class="wizard-field">Milyen gyakran?<select name="frequency"><option value="">Válasszon</option>'+["Egyszeri alkalom","Heti rendszerességgel","Kéthetente","Havonta","Egyéb rendszerességgel"].map(x=>'<option '+(state.frequency===x?'selected':'')+'>'+x+'</option>').join("")+'</select></label>';}
+if(step===5){const business=!residential();let amount=null,rate=null;if(!business&&state.area&&windowsOnly()){rate=1200;amount=Math.max(28000,Number(state.glass)*rate);if(!state.location.toLowerCase().includes("budapest"))amount=null;}else if(!business&&state.area&&!windowsOnly()){rate=kinds.find(x=>x[0]===state.kind)?.[1];amount=Math.max(40000,Number(state.area)*rate);}h='<h2>Az előzetes kalkuláció</h2><div class="estimate">'+(business?'<b>Egyedi ajánlat szükséges</b><p>Céges, üzleti, társasházi és építkezési munkákra nem alkalmazunk automatikus lakossági négyzetméterárat. A megadott adatok alapján személyesen egyeztetünk.</p>':amount!==null?'<span>Tájékoztató induló ár</span><strong>'+Math.round(amount).toLocaleString("hu-HU")+' Ft-tól</strong><p>'+(windowsOnly()?'1 200 Ft/m² üvegfelület, a budapesti 28 000 Ft minimum figyelembevételével.':'A megadott '+state.area+' m² és a '+rate.toLocaleString("hu-HU")+' Ft/m² induló díj alapján, a 40 000 Ft minimum figyelembevételével.')+'</p>':'<b>Helyszíni egyeztetés szükséges</b><p>A megadott adatok alapján automatikus minimumdíjat nem tudunk felelősen megállapítani. A DHC telefonon pontosítja az ajánlatot.</p>')+'</div><p class="step-help">Helyszín: '+state.place+' · Típus: '+state.kind+' · Állapot: '+state.condition+'</p><p class="step-help">A végleges ár a pontos feladatlista és a helyszín ellenőrzése után válik véglegessé.</p>';}
+if(step===6){h='<h2>Hogyan egyeztessünk tovább?</h2><p class="step-help">Google-belépés nem szükséges. Válassza ki, hogyan szeretné véglegesíteni a megrendelést.</p>'+options([["Telefonos egyeztetés","A részleteket telefonon beszéljük át."],["Szerződés aláírásával","Kérem, küldjék el a szerződést átnézésre és aláírásra."]],"contact")+field("name","Név","text","Teljes név",state.name)+field("phone","Telefonszám","tel","+36",state.phone)+field("email","E-mail (nem kötelező)","email","nev@email.hu",state.email)+'<label class="check-option consent-option"><input type="checkbox" name="consent" '+(state.consent?"checked":"")+'> Hozzájárulok, hogy a DHC a megkeresésem megválaszolásához kezelje az adataimat. <a href="adatkezeles.html">Adatkezelési tájékoztató</a></label><p class="notice">A szerződéses választás egyelőre szerződéskérést rögzít. A szerződést a DHC külön küldi meg; ezen az oldalon még nincs online aláírási funkció.</p>';}
+root.innerHTML=h;
+root.querySelectorAll("[data-key]").forEach(b=>b.addEventListener("click",()=>{state[b.dataset.key]=b.dataset.value;render();}));
+root.querySelectorAll("[data-extra]").forEach(c=>c.addEventListener("change",()=>{const v=c.dataset.extra;state.extras=c.checked?[...state.extras,v]:state.extras.filter(x=>x!==v);}));
+root.querySelectorAll("input,select").forEach(el=>{const save=()=>{if(el.name&&el.name in state)state[el.name]=el.type==="checkbox"?el.checked:el.value;};el.addEventListener("input",save);el.addEventListener("change",save);});
+}
+function valid(){
+if(step===0&&!state.place)return "Válassza ki a helyszín típusát.";
+if(step===1&&!state.kind)return "Válassza ki a takarítás típusát.";
+if(step===2){const n=Number(windowsOnly()?state.glass:state.area);if(!Number.isFinite(n)||n<=0)return "Adjon meg érvényes, nullánál nagyobb területet.";}
+if(step===3&&!state.condition)return "Válassza ki a terület állapotát.";
+if(step===4&&(!state.location||!state.when||!state.frequency))return "Adja meg a települést, az időzítést és a gyakoriságot.";
+if(step===6&&(!state.contact||!state.name.trim()||!state.phone.trim()||!state.consent))return "Válasszon egyeztetési módot, adja meg nevét és telefonszámát, majd fogadja el az adatkezelési tájékoztatót.";
+return "";
+}
+function summary(){
+let price="Egyedi felmérés szükséges";if(residential()&&windowsOnly()&&state.location.toLowerCase().includes("budapest"))price=Math.round(Math.max(28000,Number(state.glass)*1200)).toLocaleString("hu-HU")+" Ft-tól";else if(residential()&&!windowsOnly()){const r=kinds.find(x=>x[0]===state.kind)?.[1];price=Math.round(Math.max(40000,Number(state.area)*r)).toLocaleString("hu-HU")+" Ft-tól";}
+return ["DHC ajánlatkérés", "Helyszín típusa: "+state.place,"Takarítás: "+state.kind,"Alapterület: "+(state.area||"nincs megadva")+" m²","Üvegfelület: "+(state.glass||"nincs megadva")+" m²","Állapot: "+state.condition,"Kiegészítő feladatok: "+(state.extras.join(", ")||"nincs megadva"),"Település: "+state.location,"Időzítés: "+state.when,"Gyakoriság: "+state.frequency,"Előzetes ár: "+price,"Kapcsolattartás: "+state.contact,"Ügyfél: "+state.name,"Telefon: "+state.phone,"E-mail: "+state.email].join("\n");
+}
+async function submit(){
+next.disabled=true;status.textContent="Ajánlatkérés küldése…";
+try{const r=await fetch(window.DHC_CONFIG.apiBase+"/api/lead",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:state.name,phone:state.phone,email:state.email,consent:state.consent,summary:summary(),transcript:[]})});const d=await r.json();if(!r.ok)throw Error(d.error||"Beküldési hiba");root.innerHTML='<div class="estimate"><b>Köszönjük, az ajánlatkérés beérkezett!</b><p>A DHC munkatársa a megadott telefonszámon felveszi Önnel a kapcsolatot. '+(state.contact==="Szerződés aláírásával"?"A szerződéses egyeztetést is előkészítjük.":"A telefonos egyeztetés során pontosítjuk a részleteket.")+'</p><p>Telefon: <a href="tel:+36708576483">+36 70 857 6483</a></p></div>';next.hidden=true;back.hidden=true;label.textContent="Ajánlatkérés rögzítve";bar.style.width="100%";status.textContent="Sikeres beküldés.";}catch(e){status.textContent="Nem sikerült elküldeni: "+e.message;next.disabled=false;}}
+next.addEventListener("click",async()=>{const err=valid();if(err){status.textContent=err;return;}status.textContent="";if(step===6){await submit();return;}step++;render();});
+back.addEventListener("click",()=>{if(step>0){step--;status.textContent="";render();}});
+render();
 })();
