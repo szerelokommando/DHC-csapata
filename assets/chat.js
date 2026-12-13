@@ -37,7 +37,7 @@ if(step===6&&(!state.contact||!state.name.trim()||!state.phone.trim()||!state.co
 return "";
 }
 function summary(){
-let price="Egyedi felmérés szükséges";if(residential()&&windowsOnly()&&state.location.toLowerCase().includes("budapest"))price=Math.round(Number(state.glass)*1200).toLocaleString("hu-HU")+" Ft-tól";else if(residential()&&!windowsOnly()){const r=kinds.find(x=>x[0]===state.kind)?.[1];price=Math.round(Math.max(40000,Number(state.area)*r)).toLocaleString("hu-HU")+" Ft-tól";}
+let price="Egyedi felmérés szükséges";if(residential()&&windowsOnly()&&state.glass)price=Math.round(Number(state.glass)*1200).toLocaleString("hu-HU")+" Ft-tól";else if(residential()&&!windowsOnly()){const r=kinds.find(x=>x[0]===state.kind)?.[1];price=Math.round(Math.max(40000,Number(state.area)*r)).toLocaleString("hu-HU")+" Ft-tól";}
 return ["DHC ajánlatkérés", "Helyszín típusa: "+state.place,"Takarítás: "+state.kind,"Alapterület: "+(state.area||"nincs megadva")+" m²","Üvegfelület: "+(state.glass||"nincs megadva")+" m²","Állapot: "+state.condition,"Kiegészítő feladatok: "+(state.extras.join(", ")||"nincs megadva"),"Település: "+state.location,"Időzítés: "+state.when,"Gyakoriság: "+state.frequency,"Előzetes ár: "+price,"Kapcsolattartás: "+state.contact,"Ügyfél: "+state.name,"Telefon: "+state.phone,"E-mail: "+state.email].join("\n");
 }
 async function submit(){
