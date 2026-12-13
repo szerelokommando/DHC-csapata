@@ -170,11 +170,39 @@ export default {
       const summary = String(body.summary || "").slice(0, 5000);
       const transcript = JSON.stringify((Array.isArray(body.transcript) ? body.transcript : []).slice(-16)).slice(0, 12000);
 
+      if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+        return json({ error: "Az automatikus visszaigazoláshoz érvényes e-mail-cím szükséges." }, 400, headers);
+      }
+
       try {
-        await env.DB.prepare(
+        const inserted = await env.DB.prepare(
           "INSERT INTO leads (created_at,name,phone,email,summary,transcript,consent) VALUES (datetime('now'),?,?,?,?,?,1)"
         ).bind(name, phone, email, summary, transcript).run();
-        return json({ ok: true }, 200, headers);
+        const leadId = inserted.meta?.last_row_id || null;
+
+        let calendarQueued = false;
+        if (env.GOOGLE_AUTOMATION_URL && env.GOOGLE_AUTOMATION_SECRET && leadId) {
+          try {
+            const automation = await fetch(env.GOOGLE_AUTOMATION_URL, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "createPending",
+                secret: env.GOOGLE_AUTOMATION_SECRET,
+                leadId: String(leadId),
+                name, phone, email, summary
+              }),
+              redirect: "follow",
+              signal: AbortSignal.timeout(15000)
+            });
+            const result = await automation.json().catch(() => ({}));
+            calendarQueued = automation.ok && result.ok === true;
+            if (!calendarQueued) console.error("Google automation rejected lead", automation.status, JSON.stringify(result).slice(0,1000));
+          } catch (automationError) {
+            console.error("Google automation error", automationError?.message);
+          }
+        }
+        return json({ ok: true, calendarQueued }, 200, headers);
       } catch (error) {
         console.error("D1 lead insert error", error?.message);
         return json({ error: "Az ajánlatkérés mentése nem sikerült." }, 500, headers);
