@@ -55,6 +55,16 @@ function createPending(data) {
     status: "new", createdAt: new Date().toISOString()
   };
   PROP.setProperty(key, JSON.stringify(order));
+  // Az ügyfél által kért időpontot előzetes, zöld, szabad (nem foglaló) naptárjelölésként rögzítjük.
+  try {
+    const tentative = createTentativeCalendarEvent(order);
+    if (tentative) {
+      order.tentativeEventId = tentative.getId();
+      PROP.setProperty(key, JSON.stringify(order));
+    }
+  } catch (calendarError) {
+    console.error("Feltételes naptárbejegyzés nem jött létre: " + calendarError);
+  }
   const adminUrl = ScriptApp.getService().getUrl() + "?mode=admin&id=" + encodeURIComponent(id) + "&token=" + encodeURIComponent(order.token);
   const asap = /Időzítés:\s*Amint lehetséges/i.test(order.summary);
   GmailApp.sendEmail(ADMIN_EMAIL,
@@ -67,6 +77,24 @@ function createPending(data) {
     "Kedves " + order.name + "!\n\nKöszönjük megkeresését, ajánlatkérése megérkezett a DHC csapatához. Hamarosan felvesszük Önnel a kapcsolatot, és egyeztetjük a vállalható időpontot.\n\nDHC Dirty House Cleaning\n+36 70 857 6483",
     { name: "DHC Dirty House Cleaning", replyTo: ADMIN_EMAIL });
   return { ok: true, pending: true, adminNotified: true, customerAcknowledged: true };
+}
+
+function createTentativeCalendarEvent(order) {
+  const dateMatch = String(order.summary || "").match(/Preferált dátum:\s*(\d{4}-\d{2}-\d{2})/i);
+  const timeMatch = String(order.summary || "").match(/Kezdés:\s*(\d{2}:\d{2})/i);
+  if (!dateMatch || !timeMatch) return null; // „Amint lehetséges” esetén nincs konkrét időpont.
+  const duration = getRequestedDuration(order.summary);
+  const start = Utilities.parseDate(dateMatch[1] + " " + timeMatch[1], TZ, "yyyy-MM-dd HH:mm");
+  const end = new Date(start.getTime() + duration * 3600000);
+  const cal = CalendarApp.getCalendarById(CALENDAR_ID);
+  if (!cal) throw new Error("DHC naptár nem érhető el: " + CALENDAR_ID);
+  const event = cal.createEvent("FELTÉTELES | " + order.name + " | DHC takarítás", start, end, {
+    location: extractLocation(order.summary),
+    description: "ÜGYFÉL ÁLTAL KÉRT, MÉG NEM JÓVÁHAGYOTT IDŐPONT.\nEz csak előzetes jelölés, nem végleges foglalás.\n\n" + order.summary
+  });
+  event.setColor(CalendarApp.EventColor.GREEN);
+  event.setTransparency(CalendarApp.EventTransparency.TRANSPARENT);
+  return event;
 }
 
 function adminPage(order, token) {
@@ -108,6 +136,15 @@ function acceptOffer(order, token) {
   const end = new Date(start.getTime() + order.proposal.duration * 3600000);
   const cal = CalendarApp.getCalendarById(CALENDAR_ID);
   if (!cal) return page("A DHC naptár nem érhető el. Kérjük, vegye fel velünk a kapcsolatot.");
+  // A feltételes, zöld jelölést eltávolítjuk, mielőtt létrehozzuk a végleges foglalást.
+  if (order.tentativeEventId) {
+    try {
+      const tentative = cal.getEventById(order.tentativeEventId);
+      if (tentative) tentative.deleteEvent();
+    } catch (ignore) {
+      console.error("A feltételes naptárjelölés törlése nem sikerült: " + ignore);
+    }
+  }
   const event = cal.createEvent("DHC takarítás | " + order.name, start, end, {
     location: extractLocation(order.summary),
     description: order.summary + "\n\nÜgyfél által elfogadott időpont.\n" + (order.proposal.note || "")
