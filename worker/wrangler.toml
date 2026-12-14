@@ -10,4 +10,4 @@ database_id = "5e75a46e-653b-4a67-a689-1357c305b360"
 [vars]
 GEMINI_MODEL = "gemini-3.8-flash"
 ALLOWED_ORIGINS = "https://dhctakaritas.hu,https://www.dhctakaritas.hu,https://szerelokommando.github.io"
-GOOGLE_AUTOMATION_URL = "https://script.google.com/macros/s/AKfycbzlhlYWF_dV-naFFLPbGADBT2V_SagWsvON6A_3Z03TCceN6RXAM6jjHhIMMrBIs0ffuQ/exec"
+GOOGLE_AUTOMATION_URL = "https://script.google.com/macros/s/AKfycbzKhDDOejdXl6tbFd0uqcfsfFjTEWADWBsKo-9bA_pOdNxJ9UCVbQaD47YB5I1RauFsiQ/exec"
