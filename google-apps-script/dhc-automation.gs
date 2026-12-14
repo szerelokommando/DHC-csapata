@@ -17,10 +17,13 @@ function doPost(e) {
     if (data.secret !== PROP.getProperty("DHC_AUTOMATION_SECRET") && !validToken(data.id, data.token)) {
       return output({ ok: false, error: "unauthorized" });
     }
-    if (data.action === "createPending") return output(createPending(data));
-    if (data.action === "propose") return output(propose(data));
-    if (data.action === "customerChange") return output(customerChange(data));
-    return output({ ok: false, error: "unknown_action" });
+    let result;
+    if (data.action === "createPending") result = createPending(data);
+    else if (data.action === "propose") result = propose(data);
+    else if (data.action === "customerChange") result = customerChange(data);
+    else result = { ok: false, error: "unknown_action" };
+    if (p.payload && result.ok) return page("Sikeresen elküldve", "<p>A műveletet rögzítettük. Ezt az ablakot bezárhatod.</p>");
+    return output(result);
   } catch (err) {
     console.error(err);
     return output({ ok: false, error: String(err) });
