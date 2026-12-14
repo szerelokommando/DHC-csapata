@@ -43,12 +43,20 @@ const json = (data, status, headers = {}) => new Response(JSON.stringify(data), 
 
 function cors(req, env) {
   const origin = req.headers.get("Origin") || "";
-  const allowed = (env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean);
-  const ok = allowed.includes(origin);
+  // Keep the production domains allowed even if a stale Cloudflare dashboard
+  // variable overrides the values in wrangler.toml.
+  const allowed = new Set([
+    "https://dhctakaritas.hu",
+    "https://www.dhctakaritas.hu",
+    "https://szerelokommando.github.io",
+    ...(env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean)
+  ]);
+  const ok = allowed.has(origin);
   return {
     "Access-Control-Allow-Origin": ok ? origin : "null",
     "Access-Control-Allow-Methods": "POST, OPTIONS, GET",
     "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Max-Age": "86400",
     "Vary": "Origin"
   };
 }
