@@ -178,7 +178,7 @@ export default {
       const summary = String(body.summary || "").slice(0, 5000);
       const transcript = JSON.stringify((Array.isArray(body.transcript) ? body.transcript : []).slice(-16)).slice(0, 12000);
 
-      if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      if (!email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return json({ error: "Az automatikus visszaigazoláshoz érvényes e-mail-cím szükséges." }, 400, headers);
       }
 
