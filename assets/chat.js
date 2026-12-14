@@ -28,7 +28,7 @@ if(step===6){h='<h2>Hogyan egyeztessünk tovább?</h2><p class="step-help">Googl
 root.innerHTML=h;
 root.querySelectorAll("[data-key]").forEach(b=>b.addEventListener("click",()=>{state[b.dataset.key]=b.dataset.value;render();}));
 root.querySelectorAll("[data-extra]").forEach(c=>c.addEventListener("change",()=>{const v=c.dataset.extra;state.extras=c.checked?[...state.extras,v]:state.extras.filter(x=>x!==v);}));
-root.querySelectorAll("input,select").forEach(el=>{const save=()=>{if(el.name&&el.name in state)state[el.name]=el.type==="checkbox"?el.checked:el.value;};el.addEventListener("input",save);el.addEventListener("change",save);});
+root.querySelectorAll("input,select").forEach(el=>{const save=()=>{if(el.name&&el.name in state)state[el.name]=el.type==="checkbox"?el.checked:el.value;};el.addEventListener("input",save);el.addEventListener("change",save);});const whenSelect=root.querySelector('select[name="when"]');if(whenSelect)whenSelect.addEventListener("change",()=>{state.when=whenSelect.value;render();});
 }
 function valid(){
 if(step===0&&!state.place)return "Válassza ki a helyszín típusát.";
@@ -40,7 +40,7 @@ if(step===6&&(!state.contact||!state.name.trim()||!state.phone.trim()||!state.em
 return "";
 }
 function summary(){
-let price="Egyedi felmérés szükséges";if(residential()&&windowsOnly()&&state.glass)price=Math.round(Number(state.glass)*1200).toLocaleString("hu-HU")+" Ft-tól";else if(residential()&&!windowsOnly()){const r=kinds.find(x=>x[0]===state.kind)?.[1];price=Math.round(Math.max(40000,Number(state.area)*r)).toLocaleString("hu-HU")+" Ft-tól";}
+let price="Egyedi felmérés szükséges",base=null;if(residential()&&windowsOnly()&&state.glass)base=Number(state.glass)*1200;else if(residential()&&!windowsOnly()){const r=kinds.find(x=>x[0]===state.kind)?.[1];base=Math.max(40000,Number(state.area)*r);}if(base!==null){const surcharge=state.when!=="Amint lehetséges"?timeSurcharge(state.workDate,state.startTime,state.duration):null;price=Math.round(base*(1+(surcharge||0))).toLocaleString("hu-HU")+" Ft-tól"+(surcharge!==null?" (időponti felárral)":"");}
 return ["DHC ajánlatkérés", "Helyszín típusa: "+state.place,"Takarítás: "+state.kind,"Alapterület: "+(state.area||"nincs megadva")+" m²","Üvegfelület: "+(state.glass||"nincs megadva")+" m²","Állapot: "+state.condition,"Kiegészítő feladatok: "+(state.extras.join(", ")||"nincs megadva"),"Település: "+state.location,"Időzítés: "+state.when,"Preferált dátum: "+(state.when!=="Amint lehetséges"&&state.workDate?state.workDate:"egyeztetés szerint"),"Kezdés: "+(state.when!=="Amint lehetséges"&&state.startTime?state.startTime:"egyeztetés szerint"),"Becsült időtartam: "+state.duration+" óra","Gyakoriság: "+state.frequency,"Előzetes ár: "+price,"Kapcsolattartás: "+state.contact,"Ügyfél: "+state.name,"Telefon: "+state.phone,"E-mail: "+state.email].join("\n");
 }
 async function submit(){
