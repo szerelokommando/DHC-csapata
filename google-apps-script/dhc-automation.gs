@@ -83,7 +83,7 @@ function adminPage(order, token) {
 function propose(data) {
   const order = getOrder(data.id, data.token);
   if (!order) throw new Error("Érvénytelen hivatkozás.");
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(data.date || "") || !/^\\d{2}:\\d{2}$/.test(data.time || "")) throw new Error("Adj meg érvényes dátumot és időpontot.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data.date || "") || !/^\d{2}:\d{2}$/.test(data.time || "")) throw new Error("Adj meg érvényes dátumot és időpontot.");
   const duration = Math.max(1, Math.min(72, Number(data.duration) || 1));
   order.proposal = { date:data.date, time:data.time, duration, alternative:String(data.alternative || ""), note:String(data.note || "") };
   order.status = "offered";
@@ -162,11 +162,11 @@ function formatProposal(p) {
   return "Dátum: " + p.date + "\nKezdés: " + p.time + "\nIdőtartam: " + p.duration + " óra" +
     (p.alternative ? "\nMásik lehetőség: " + p.alternative : "") + (p.note ? "\nMegjegyzés: " + p.note : "");
 }
-function extractLocation(s) { const m=s.match(/Település:\\s*([^\\n]+)/i); return m?m[1].trim():"Egyeztetés szerint"; }
+function extractLocation(s) { const m=s.match(/Település:\s*([^\n]+)/i); return m?m[1].trim():"Egyeztetés szerint"; }
 function makeIcs(order, start, end) {
   const fmt=d=>Utilities.formatDate(d,"UTC","yyyyMMdd'T'HHmmss'Z'");
   const uid=Utilities.getUuid()+"@dhctakaritas.hu";
-  const clean=s=>String(s||"").replace(/\\\\/g,"\\\\\\\\").replace(/,/g,"\\\\,").replace(/;/g,"\\\\;").replace(/\\r?\\n/g,"\\\\n");
+  const clean=s=>String(s||"").replace(/\\/g,"\\\\").replace(/,/g,"\\,").replace(/;/g,"\\;").replace(/\r?\n/g,"\\n");
   return "BEGIN:VCALENDAR\\r\\nVERSION:2.0\\r\\nPRODID:-//DHC//Idopont//HU\\r\\nBEGIN:VEVENT\\r\\nUID:"+uid+
     "\\r\\nDTSTAMP:"+fmt(new Date())+"\\r\\nDTSTART:"+fmt(start)+"\\r\\nDTEND:"+fmt(end)+
     "\\r\\nSUMMARY:"+clean("DHC takarítás")+
