@@ -9,4 +9,4 @@ database_id = "5e75a46e-653b-4a67-a689-1357c305b360"
 
 [vars]
 GEMINI_MODEL = "gemini-3.8-flash"
-ALLOWED_ORIGINS = "https://szerelokommando.github.io"
+ALLOWED_ORIGINS = "https://dhctakaritas.hu,https://www.dhctakaritas.hu,https://szerelokommando.github.io"
