@@ -104,7 +104,7 @@ function propose(data) {
 function acceptOffer(order, token) {
   if (order.status === "confirmed") return page("Az időpontot már visszaigazoltuk.", "<p>A DHC naptárába már bekerült.</p>");
   if (order.status !== "offered" || !order.proposal) return page("Ehhez az ajánlatkéréshez jelenleg nincs elfogadható időpont.");
-  const start = new Date(order.proposal.date + "T" + order.proposal.time + ":00");
+  const start = Utilities.parseDate(order.proposal.date + " " + order.proposal.time, TZ, "yyyy-MM-dd HH:mm");
   const end = new Date(start.getTime() + order.proposal.duration * 3600000);
   const cal = CalendarApp.getCalendarById(CALENDAR_ID);
   if (!cal) return page("A DHC naptár nem érhető el. Kérjük, vegye fel velünk a kapcsolatot.");
