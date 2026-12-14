@@ -13,7 +13,7 @@ const TZ = "Europe/Budapest";
 function doPost(e) {
   try {
     const p = (e && e.parameter) || {};
-    const data = p.payload ? JSON.parse(p.payload) : JSON.parse((e.postData && e.postData.contents) || "{}");
+    const data = p.payload ? Object.assign({}, JSON.parse(p.payload), p) : JSON.parse((e.postData && e.postData.contents) || "{}");
     if (data.secret !== PROP.getProperty("DHC_AUTOMATION_SECRET") && !validToken(data.id, data.token)) {
       return output({ ok: false, error: "unauthorized" });
     }
@@ -53,7 +53,7 @@ function createPending(data) {
   };
   PROP.setProperty(key, JSON.stringify(order));
   const adminUrl = ScriptApp.getService().getUrl() + "?mode=admin&id=" + encodeURIComponent(id) + "&token=" + encodeURIComponent(order.token);
-  const asap = /Időzítés:\\s*Amint lehetséges/i.test(order.summary);
+  const asap = /Időzítés:\s*Amint lehetséges/i.test(order.summary);
   GmailApp.sendEmail(ADMIN_EMAIL,
     asap ? "DHC | Azonnali időpont-egyeztetés szükséges" : "DHC | Új ajánlatkérés érkezett",
     "Új ajánlatkérés érkezett.\n\n" + order.summary +
