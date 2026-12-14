@@ -153,7 +153,12 @@ function customerChange(data) {
   return {ok:true};
 }
 
-function getRequestedDuration(summary) {\n  const match = String(summary || "").match(/Becsült időtartam:\\s*(\\d{1,2})\\s*óra/i);\n  if (!match) return 6;\n  return Math.max(1, Math.min(72, Number(match[1]) || 6));\n}\nfunction getOrder(id, token) {
+function getRequestedDuration(summary) {
+  const match = String(summary || "").match(/Becsült időtartam:\s*(\d{1,2})\s*óra/i);
+  if (!match) return 6;
+  return Math.max(1, Math.min(72, Number(match[1]) || 6));
+}
+function getOrder(id, token) {
   if (!id || !token) return null;
   const raw = PROP.getProperty("DHC_ORDER_" + id);
   if (!raw) return null;
