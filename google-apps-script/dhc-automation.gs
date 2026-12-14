@@ -76,7 +76,7 @@ function adminPage(order, token) {
     '<input type="hidden" name="payload" value="' + escAttr(JSON.stringify({action:"propose",id:order.id,token:token})) + '">' +
     '<label>Legkorábbi vállalható dátum<input name="date" type="date" required></label>' +
     '<label>Kezdés időpontja<input name="time" type="time" required></label>' +
-    '<label>Várható időtartam (óra)<input name="duration" type="number" min="1" max="72" value="3" required></label>' +
+    '<label>Várható időtartam (óra)<input name="duration" type="number" min="1" max="72" value="' + escAttr(String(getRequestedDuration(order.summary))) + '" required></label>' +
     '<label>Másik lehetséges időpont (nem kötelező)<input name="alternative" type="text" placeholder="Pl. péntek délelőtt"></label>' +
     '<label>Megjegyzés az ügyfélnek<textarea name="note" rows="4"></textarea></label>' +
     '<button type="submit">Időpontajánlat elküldése</button></form>';
@@ -153,7 +153,7 @@ function customerChange(data) {
   return {ok:true};
 }
 
-function getOrder(id, token) {
+function getRequestedDuration(summary) {\n  const match = String(summary || "").match(/Becsült időtartam:\\s*(\\d{1,2})\\s*óra/i);\n  if (!match) return 6;\n  return Math.max(1, Math.min(72, Number(match[1]) || 6));\n}\nfunction getOrder(id, token) {
   if (!id || !token) return null;
   const raw = PROP.getProperty("DHC_ORDER_" + id);
   if (!raw) return null;
@@ -170,11 +170,11 @@ function makeIcs(order, start, end) {
   const fmt=d=>Utilities.formatDate(d,"UTC","yyyyMMdd'T'HHmmss'Z'");
   const uid=Utilities.getUuid()+"@dhctakaritas.hu";
   const clean=s=>String(s||"").replace(/\\/g,"\\\\").replace(/,/g,"\\,").replace(/;/g,"\\;").replace(/\r?\n/g,"\\n");
-  return "BEGIN:VCALENDAR\\r\\nVERSION:2.0\\r\\nPRODID:-//DHC//Idopont//HU\\r\\nBEGIN:VEVENT\\r\\nUID:"+uid+
-    "\\r\\nDTSTAMP:"+fmt(new Date())+"\\r\\nDTSTART:"+fmt(start)+"\\r\\nDTEND:"+fmt(end)+
-    "\\r\\nSUMMARY:"+clean("DHC takarítás")+
-    "\\r\\nDESCRIPTION:"+clean("DHC Dirty House Cleaning - "+order.name+" - "+order.proposal.note)+
-    "\\r\\nLOCATION:"+clean(extractLocation(order.summary))+"\\r\\nEND:VEVENT\\r\\nEND:VCALENDAR\\r\\n";
+  return "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//DHC//Idopont//HU\r\nBEGIN:VEVENT\r\nUID:"+uid+
+    "\r\nDTSTAMP:"+fmt(new Date())+"\r\nDTSTART:"+fmt(start)+"\r\nDTEND:"+fmt(end)+
+    "\r\nSUMMARY:"+clean("DHC takarítás")+
+    "\r\nDESCRIPTION:"+clean("DHC Dirty House Cleaning - "+order.name+" - "+order.proposal.note)+
+    "\r\nLOCATION:"+clean(extractLocation(order.summary))+"\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
 }
 function page(title, body) {
   return HtmlService.createHtmlOutput('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px Arial,sans-serif;max-width:680px;margin:30px auto;padding:0 18px;color:#18212b}h2{color:#102b46}label{display:block;margin:16px 0;font-weight:600}input,textarea{box-sizing:border-box;width:100%;padding:12px;margin-top:6px;border:1px solid #ccd3da;border-radius:8px;font:inherit}button{background:#102b46;color:white;border:0;border-radius:8px;padding:14px 20px;font-weight:700;font-size:16px}pre{white-space:pre-wrap;background:#f4f6f8;padding:14px;border-radius:8px}</style></head><body><h1>DHC Dirty House Cleaning</h1><h2>'+esc(title)+'</h2>'+body+'</body></html>');
