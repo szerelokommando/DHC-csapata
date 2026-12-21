@@ -22,3 +22,14 @@ article{padding:20px 0;border-bottom:1px solid var(--line)}footer{background:#10
 
 /* Keyboard focus: make every primary action visible without a mouse. */
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+
+/* DHC privacy-first analytics consent panel */
+.dhc-consent{position:fixed;z-index:1000;left:18px;right:18px;bottom:18px;max-width:760px;margin:0 auto;background:#171813;color:#fff;border:1px solid rgba(200,173,108,.55);box-shadow:0 18px 60px rgba(0,0,0,.35);padding:22px;border-radius:8px;font:14px/1.55 'DM Sans',Arial,sans-serif}
+.dhc-consent[hidden],.dhc-consent-settings[hidden]{display:none}
+.dhc-consent h2{margin:0 0 8px;font:700 20px/1.2 'Manrope',Arial,sans-serif;color:#fff}
+.dhc-consent p{margin:0 0 14px;color:#e4e0d5}.dhc-consent a{color:#e1cf9f;text-decoration:underline}
+.dhc-consent-actions{display:flex;flex-wrap:wrap;gap:9px}.dhc-consent button{border:1px solid #c8ad6c;background:#c8ad6c;color:#111;padding:10px 14px;font-weight:700;border-radius:3px;cursor:pointer}
+.dhc-consent button.secondary{background:transparent;color:#fff;border-color:#777}.dhc-consent-settings{margin-top:14px;padding-top:12px;border-top:1px solid #555}
+.dhc-consent-settings label{display:flex;align-items:center;gap:9px;margin:8px 0;color:#fff}.dhc-consent-settings input{accent-color:#c8ad6c;width:18px;height:18px}
+.dhc-consent-manage{position:fixed;z-index:900;right:12px;bottom:12px;background:#171813;color:#fff;border:1px solid #c8ad6c;padding:8px 11px;font-size:12px;border-radius:3px;cursor:pointer}
+@media(max-width:600px){.dhc-consent{left:10px;right:10px;bottom:10px;padding:17px}.dhc-consent-actions button{flex:1 1 100%}}
