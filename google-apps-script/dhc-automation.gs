@@ -10,16 +10,46 @@ const ADMIN_EMAIL = "dhcdhc62@gmail.com";
 const CALENDAR_ID = PROP.getProperty("DHC_CALENDAR_ID") || "dhcdhc62@gmail.com";
 const TZ = "Europe/Budapest";
 
+// A Cloudflare Worker D1 foglalási rekordjának biztonságos szinkronizálása.
+// Script Properties: DHC_WORKER_SYNC_URL = https://dhc-ai-api.david-varadi7146.workers.dev/api/booking-sync
+function syncBookingToWorker(order, status, start, end, eventId) {
+  const endpoint = PROP.getProperty("DHC_WORKER_SYNC_URL");
+  const secret = PROP.getProperty("DHC_AUTOMATION_SECRET");
+  if (!endpoint || !secret) throw new Error("A DHC_WORKER_SYNC_URL vagy DHC_AUTOMATION_SECRET nincs beállítva.");
+  const response = UrlFetchApp.fetch(endpoint, {
+    method: "post",
+    contentType: "application/json",
+    payload: JSON.stringify({
+      secret: secret,
+      leadId: String(order.id),
+      status: status,
+      start: start ? new Date(start).toISOString() : "",
+      end: end ? new Date(end).toISOString() : "",
+      eventId: eventId || ""
+    }),
+    muteHttpExceptions: true
+  });
+  const result = JSON.parse(response.getContentText() || "{}");
+  if (response.getResponseCode() < 200 || response.getResponseCode() >= 300 || result.ok !== true) {
+    throw new Error("D1 foglalási szinkron sikertelen: " + (result.error || response.getResponseCode()));
+  }
+  return result;
+}
+
+
 function doPost(e) {
   try {
     const p = (e && e.parameter) || {};
     const data = p.payload ? Object.assign({}, JSON.parse(p.payload), p) : JSON.parse((e.postData && e.postData.contents) || "{}");
-    if (data.secret !== PROP.getProperty("DHC_AUTOMATION_SECRET") && !validToken(data.id, data.token)) {
+    const configuredSecret = PROP.getProperty("DHC_AUTOMATION_SECRET");
+    if ((!configuredSecret || data.secret !== configuredSecret) && !validToken(data.id, data.token)) {
       return output({ ok: false, error: "unauthorized" });
     }
     let result;
-    if (data.action === "createPending") result = createPending(data);
-    else if (data.action === "propose") result = propose(data);
+    if (data.action === "createPending") result = withScriptLock(() => createPending(data));
+    else if (data.action === "availability") result = getBusyIntervals(data.start, data.end);
+    else if (data.action === "propose") result = withScriptLock(() => propose(data));
+    else if (data.action === "accept") return withScriptLock(() => acceptOfferById(data.id, data.token));
     else if (data.action === "customerChange") result = customerChange(data);
     else result = { ok: false, error: "unknown_action" };
     if (p.payload && result.ok) return page("Sikeresen elküldve", "<p>A műveletet rögzítettük. Ezt az ablakot bezárhatod.</p>");
@@ -35,10 +65,28 @@ function doGet(e) {
   const id = String(p.id || "");
   const token = String(p.token || "");
   const mode = String(p.mode || "admin");
+  if (mode === "availability") {
+    if (String(p.secret || "") !== PROP.getProperty("DHC_AUTOMATION_SECRET")) return output({ ok:false, error:"unauthorized" });
+    try {
+      expireOldPendingOrders();
+      const start = String(p.start || ""), end = String(p.end || start);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || end < start) return output({ok:false,error:"invalid_range"});
+      const from = Utilities.parseDate(start + " 00:00", TZ, "yyyy-MM-dd HH:mm");
+      const to = new Date(Utilities.parseDate(end + " 00:00", TZ, "yyyy-MM-dd HH:mm").getTime() + 86400000);
+      const cal = CalendarApp.getCalendarById(CALENDAR_ID);
+      if (!cal) throw new Error("DHC naptár nem érhető el.");
+      const busy = cal.getEvents(from, to).filter(ev => ev.getTransparency() !== CalendarApp.EventTransparency.TRANSPARENT)
+        .map(ev => ({start:ev.getStartTime().toISOString(),end:ev.getEndTime().toISOString()}));
+      return output({ok:true,busy});
+    } catch (err) {
+      console.error(err);
+      return output({ok:false,error:"calendar_unavailable"});
+    }
+  }
   const order = getOrder(id, token);
   if (!order) return page("Érvénytelen vagy lejárt hivatkozás.", "");
   if (mode === "admin") return adminPage(order, token);
-  if (mode === "accept") return acceptOffer(order, token);
+  if (mode === "accept") return acceptConfirmationPage(order, token);
   if (mode === "change") return changePage(order, token);
   return page("Érvénytelen hivatkozás.", "");
 }
@@ -47,53 +95,87 @@ function createPending(data) {
   const id = String(data.leadId || "");
   if (!id) throw new Error("Hiányzó ajánlatkérés-azonosító.");
   const key = "DHC_ORDER_" + id;
-  if (PROP.getProperty(key)) return { ok: true, duplicate: true };
+  const existing = PROP.getProperty(key);
+  if (existing) {
+    const saved = JSON.parse(existing);
+    return { ok: true, duplicate: true, tentativeEventId: saved.tentativeEventId || "" };
+  }
   const order = {
     id, token: Utilities.getUuid() + Utilities.getUuid(),
     name: String(data.name || ""), phone: String(data.phone || ""),
     email: String(data.email || ""), summary: String(data.summary || ""),
+    bookingStart: String(data.bookingStart || ""), bookingEnd: String(data.bookingEnd || ""),
     status: "new", createdAt: new Date().toISOString()
   };
   PROP.setProperty(key, JSON.stringify(order));
-  // Az ügyfél által kért időpontot előzetes, zöld, szabad (nem foglaló) naptárjelölésként rögzítjük.
+  // A kiválasztott idősávot azonnal, 24 órás függő foglalásként blokkoljuk.
   try {
     const tentative = createTentativeCalendarEvent(order);
+    if (order.bookingStart && !tentative) throw new Error("A kért időponthoz nem jött létre naptárbejegyzés.");
     if (tentative) {
       order.tentativeEventId = tentative.getId();
       PROP.setProperty(key, JSON.stringify(order));
     }
   } catch (calendarError) {
+    PROP.deleteProperty(key);
     console.error("Feltételes naptárbejegyzés nem jött létre: " + calendarError);
+    throw calendarError;
   }
   const adminUrl = ScriptApp.getService().getUrl() + "?mode=admin&id=" + encodeURIComponent(id) + "&token=" + encodeURIComponent(order.token);
   const asap = /Időzítés:\s*Amint lehetséges/i.test(order.summary);
-  GmailApp.sendEmail(ADMIN_EMAIL,
-    asap ? "DHC | Azonnali időpont-egyeztetés szükséges" : "DHC | Új ajánlatkérés érkezett",
-    "Új ajánlatkérés érkezett.\n\n" + order.summary +
-    (asap ? "\n\nAz ügyfél a lehető leghamarabb kéri a munkát. A link megnyitásával töltsd ki az időpont-ajánló kérdőívet:" : "\n\nAz időpont egyeztetéséhez nyisd meg az adatlapot:") +
-    "\n" + adminUrl,
-    { name: "DHC weboldal", replyTo: ADMIN_EMAIL });
-  GmailApp.sendEmail(order.email, "Megkaptuk a DHC ajánlatkérését",
-    "Kedves " + order.name + "!\n\nKöszönjük megkeresését, ajánlatkérése megérkezett a DHC csapatához. Hamarosan felvesszük Önnel a kapcsolatot, és egyeztetjük a vállalható időpontot.\n\nDHC Dirty House Cleaning\n+36 70 857 6483",
-    { name: "DHC Dirty House Cleaning", replyTo: ADMIN_EMAIL });
-  return { ok: true, pending: true, adminNotified: true, customerAcknowledged: true };
+  let adminNotified = false, customerAcknowledged = false;
+  try {
+    GmailApp.sendEmail(ADMIN_EMAIL,
+      asap ? "DHC | Azonnali időpont-egyeztetés szükséges" : "DHC | Új ajánlatkérés érkezett",
+      "Új ajánlatkérés érkezett.\n\n" + order.summary +
+      (asap ? "\n\nAz ügyfél a lehető leghamarabb kéri a munkát. A link megnyitásával töltsd ki az időpont-ajánló kérdőívet:" : "\n\nAz időpont egyeztetéséhez nyisd meg az adatlapot:") +
+      "\n" + adminUrl,
+      { name: "DHC weboldal", replyTo: ADMIN_EMAIL });
+    adminNotified = true;
+  } catch (mailError) {
+    console.error("DHC admin értesítő e-mail nem ment ki: " + mailError);
+  }
+  try {
+    GmailApp.sendEmail(order.email, "Megkaptuk a DHC ajánlatkérését",
+      "Kedves " + order.name + "!\n\nKöszönjük megkeresését, ajánlatkérése megérkezett a DHC csapatához. Hamarosan felvesszük Önnel a kapcsolatot, és egyeztetjük a vállalható időpontot.\n\nDHC Dirty House Cleaning\n+36 70 857 6483",
+      { name: "DHC Dirty House Cleaning", replyTo: ADMIN_EMAIL });
+    customerAcknowledged = true;
+  } catch (mailError) {
+    console.error("DHC ügyfél-visszaigazoló e-mail nem ment ki: " + mailError);
+  }
+  return { ok: true, pending: true, adminNotified, customerAcknowledged, tentativeEventId: order.tentativeEventId || "" };
 }
 
 function createTentativeCalendarEvent(order) {
-  const dateMatch = String(order.summary || "").match(/Preferált dátum:\s*(\d{4}-\d{2}-\d{2})/i);
-  const timeMatch = String(order.summary || "").match(/Kezdés:\s*(\d{2}:\d{2})/i);
-  if (!dateMatch || !timeMatch) return null; // „Amint lehetséges” esetén nincs konkrét időpont.
-  const duration = getRequestedDuration(order.summary);
-  const start = Utilities.parseDate(dateMatch[1] + " " + timeMatch[1], TZ, "yyyy-MM-dd HH:mm");
-  const end = new Date(start.getTime() + duration * 3600000);
+  let start, end;
+  if (order.bookingStart && order.bookingEnd) {
+    start = new Date(order.bookingStart);
+    end = new Date(order.bookingEnd);
+    if (!isFinite(start.getTime()) || !isFinite(end.getTime()) || end <= start) throw new Error("Érvénytelen foglalási idősáv.");
+  } else {
+    const dateMatch = String(order.summary || "").match(/Preferált dátum:\s*(\d{4}-\d{2}-\d{2})/i);
+    const timeMatch = String(order.summary || "").match(/Kezdés:\s*(\d{2}:\d{2})/i);
+    if (!dateMatch || !timeMatch) return null;
+    const duration = getRequestedDuration(order.summary);
+    start = Utilities.parseDate(dateMatch[1] + " " + timeMatch[1], TZ, "yyyy-MM-dd HH:mm");
+    end = new Date(start.getTime() + duration * 3600000);
+  }
+  return createBlockingEvent(order, start, end, "FELTÉTELES | " + order.name + " | DHC takarítás", "");
+}
+
+function createBlockingEvent(order, start, end, title, excludeEventId) {
   const cal = CalendarApp.getCalendarById(CALENDAR_ID);
   if (!cal) throw new Error("DHC naptár nem érhető el: " + CALENDAR_ID);
-  const event = cal.createEvent("FELTÉTELES | " + order.name + " | DHC takarítás", start, end, {
+  const conflict = cal.getEvents(start, end).some(ev =>
+    ev.getId() !== excludeEventId && ev.getTransparency() !== CalendarApp.EventTransparency.TRANSPARENT
+  );
+  if (conflict) throw new Error("A kiválasztott időpontot időközben más foglalás érinti.");
+  const event = cal.createEvent(title, start, end, {
     location: extractLocation(order.summary),
-    description: "ÜGYFÉL ÁLTAL KÉRT, MÉG NEM JÓVÁHAGYOTT IDŐPONT.\nEz csak előzetes jelölés, nem végleges foglalás.\n\n" + order.summary
+    description: "DHC foglalási zárolás. Az időpont csak az ügyfél elfogadása után végleges.\n\n" + order.summary
   });
   event.setColor(CalendarApp.EventColor.GREEN);
-  event.setTransparency(CalendarApp.EventTransparency.TRANSPARENT);
+  event.setTransparency(CalendarApp.EventTransparency.OPAQUE);
   return event;
 }
 
@@ -104,7 +186,7 @@ function adminPage(order, token) {
     '<input type="hidden" name="payload" value="' + escAttr(JSON.stringify({action:"propose",id:order.id,token:token})) + '">' +
     '<label>Legkorábbi vállalható dátum<input name="date" type="date" required></label>' +
     '<label>Kezdés időpontja<input name="time" type="time" required></label>' +
-    '<label>Várható időtartam (óra)<input name="duration" type="number" min="1" max="72" value="' + escAttr(String(getRequestedDuration(order.summary))) + '" required></label>' +
+    '<label>Várható időtartam (óra)<input name="duration" type="number" min="6" max="10" value="' + escAttr(String(Math.max(6, Math.min(10, getRequestedDuration(order.summary))))) + '" required></label>' +
     '<label>Másik lehetséges időpont (nem kötelező)<input name="alternative" type="text" placeholder="Pl. péntek délelőtt"></label>' +
     '<label>Megjegyzés az ügyfélnek<textarea name="note" rows="4"></textarea></label>' +
     '<button type="submit">Időpontajánlat elküldése</button></form>';
@@ -115,10 +197,32 @@ function propose(data) {
   const order = getOrder(data.id, data.token);
   if (!order) throw new Error("Érvénytelen hivatkozás.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data.date || "") || !/^\d{2}:\d{2}$/.test(data.time || "")) throw new Error("Adj meg érvényes dátumot és időpontot.");
-  const duration = Math.max(1, Math.min(72, Number(data.duration) || 1));
+  const duration = Number(data.duration);
+  if (!Number.isFinite(duration) || duration < 6 || duration > 10) throw new Error("A vállalható időtartam 6–10 óra lehet.");
+  const start = Utilities.parseDate(data.date + " " + data.time, TZ, "yyyy-MM-dd HH:mm");
+  if (start <= new Date()) throw new Error("Csak jövőbeli időpont ajánlható fel.");
+  const end = new Date(start.getTime() + duration * 3600000);
+  const previousEventId = order.tentativeEventId || "";
+  const proposedEvent = createBlockingEvent(order, start, end, "FELTÉTELES AJÁNLAT | " + order.name + " | DHC", previousEventId);
+  try {
+    syncBookingToWorker(order, "pending", start, end, proposedEvent.getId());
+  } catch (syncError) {
+    try { proposedEvent.deleteEvent(); } catch (cleanupError) { console.error("Új ajánlati esemény visszavonása nem sikerült: " + cleanupError); }
+    throw syncError;
+  }
+  order.tentativeEventId = proposedEvent.getId();
   order.proposal = { date:data.date, time:data.time, duration, alternative:String(data.alternative || ""), note:String(data.note || "") };
   order.status = "offered";
   PROP.setProperty("DHC_ORDER_" + order.id, JSON.stringify(order));
+  if (previousEventId && previousEventId !== order.tentativeEventId) {
+    try {
+      const cal = CalendarApp.getCalendarById(CALENDAR_ID);
+      const previous = cal && cal.getEventById(previousEventId);
+      if (previous) previous.deleteEvent();
+    } catch (cleanupError) {
+      console.error("Korábbi feltételes naptárjelölés törlése nem sikerült: " + cleanupError);
+    }
+  }
   const base = ScriptApp.getService().getUrl() + "?id=" + encodeURIComponent(order.id) + "&token=" + encodeURIComponent(order.token);
   GmailApp.sendEmail(order.email, "DHC | Időpontajánlat az Ön takarításához",
     "Kedves " + order.name + "!\n\nA DHC az alábbi időpontot tudja felajánlani:\n" +
@@ -129,43 +233,75 @@ function propose(data) {
   return { ok:true };
 }
 
+function acceptConfirmationPage(order, token) {
+  if (order.status === "confirmed") return page("Az időpontot már visszaigazoltuk.", "<p>A DHC naptárába már bekerült.</p>");
+  if (order.status !== "offered" || !order.proposal) return page("Ehhez az ajánlatkéréshez jelenleg nincs elfogadható időpont.");
+  const action = JSON.stringify({action:"accept",id:order.id,token:token});
+  const body = "<p>A felajánlott időpont:</p><pre>" + esc(formatProposal(order.proposal)) + "</pre>" +
+    '<form method="post" action="' + ScriptApp.getService().getUrl() + '">' +
+    '<input type="hidden" name="payload" value="' + escAttr(action) + '">' +
+    '<button type="submit">Időpont elfogadása</button></form>';
+  return page("Időpont elfogadása", body);
+}
+
+function acceptOfferById(id, token) {
+  const order = getOrder(id, token);
+  if (!order) return page("Érvénytelen vagy lejárt hivatkozás.", "");
+  return acceptOffer(order, token);
+}
+
 function acceptOffer(order, token) {
   if (order.status === "confirmed") return page("Az időpontot már visszaigazoltuk.", "<p>A DHC naptárába már bekerült.</p>");
   if (order.status !== "offered" || !order.proposal) return page("Ehhez az ajánlatkéréshez jelenleg nincs elfogadható időpont.");
+  if (!order.createdAt || Date.now() - Date.parse(order.createdAt) >= 24 * 60 * 60 * 1000) {
+    expireOrder(order);
+    return page("Az időpontajánlat érvényessége lejárt.", "<p>Kérjük, vegye fel a kapcsolatot a DHC csapatával egy új időpont egyeztetéséhez.</p>");
+  }
   const start = Utilities.parseDate(order.proposal.date + " " + order.proposal.time, TZ, "yyyy-MM-dd HH:mm");
   const end = new Date(start.getTime() + order.proposal.duration * 3600000);
+  if (start <= new Date()) return page("Ez az időpont már elmúlt.", "<p>Kérjük, vegye fel a kapcsolatot a DHC csapatával új időpont egyeztetéséhez.</p>");
   const cal = CalendarApp.getCalendarById(CALENDAR_ID);
   if (!cal) return page("A DHC naptár nem érhető el. Kérjük, vegye fel velünk a kapcsolatot.");
-  // A feltételes, zöld jelölést eltávolítjuk, mielőtt létrehozzuk a végleges foglalást.
+  let event;
+  try {
+    event = createBlockingEvent(order, start, end, "DHC takarítás | " + order.name, order.tentativeEventId || "");
+    event.setTransparency(CalendarApp.EventTransparency.OPAQUE);
+    syncBookingToWorker(order, "confirmed", start, end, event.getId());
+  } catch (err) {
+    if (event) { try { event.deleteEvent(); } catch (cleanupError) { console.error("Sikertelen végleges esemény törlése nem sikerült: " + cleanupError); } }
+    console.error("Foglalás elfogadása sikertelen: " + err);
+    return page("Az időpontot időközben más foglalás érinti.", "<p>Kérjük, válaszoljon az ajánlati e-mailre, és egyeztetünk másik időpontot.</p>");
+  }
   if (order.tentativeEventId) {
     try {
       const tentative = cal.getEventById(order.tentativeEventId);
       if (tentative) tentative.deleteEvent();
-    } catch (ignore) {
-      console.error("A feltételes naptárjelölés törlése nem sikerült: " + ignore);
+    } catch (cleanupError) {
+      console.error("Feltételes esemény törlése nem sikerült, a végleges foglalás ettől még létrejött: " + cleanupError);
     }
   }
-  const event = cal.createEvent("DHC takarítás | " + order.name, start, end, {
-    location: extractLocation(order.summary),
-    description: order.summary + "\n\nÜgyfél által elfogadott időpont.\n" + (order.proposal.note || "")
-  });
   order.status = "confirmed";
   order.confirmedAt = new Date().toISOString();
   order.calendarEventId = event.getId();
+  order.tentativeEventId = "";
   PROP.setProperty("DHC_ORDER_" + order.id, JSON.stringify(order));
   const googleUrl = "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent("DHC takarítás") +
     "&dates=" + Utilities.formatDate(start, "UTC", "yyyyMMdd'T'HHmmss'Z'") + "/" + Utilities.formatDate(end, "UTC", "yyyyMMdd'T'HHmmss'Z'") +
     "&details=" + encodeURIComponent("DHC Dirty House Cleaning\n" + order.proposal.note) +
     "&location=" + encodeURIComponent(extractLocation(order.summary));
   const ics = makeIcs(order, start, end);
-  GmailApp.sendEmail(ADMIN_EMAIL, "DHC | Ügyfél elfogadta az időpontot",
-    order.name + " elfogadta az időpontot. A bejegyzés bekerült a DHC naptárába.\n\n" + formatProposal(order.proposal));
-  GmailApp.sendEmail(order.email, "DHC | Időpont visszaigazolva",
-    "Kedves " + order.name + "!\n\nKöszönjük, az időpontot rögzítettük:\n" + formatProposal(order.proposal) +
-    "\n\nGoogle Naptár: " + googleUrl + "\n\nAz Apple Naptárhoz csatoltuk az .ics fájlt.\n\nDHC csapata",
-    { name:"DHC Dirty House Cleaning", replyTo:ADMIN_EMAIL,
-      attachments:[Utilities.newBlob(ics, "text/calendar", "DHC-idopont.ics")] });
-  return page("Az időpontot sikeresen elfogadta.", "<p>A DHC naptárába bekerült, és e-mailben elküldtük a visszaigazolást.</p>");
+  try {
+    GmailApp.sendEmail(ADMIN_EMAIL, "DHC | Ügyfél elfogadta az időpontot",
+      order.name + " elfogadta az időpontot. A bejegyzés bekerült a DHC naptárába.\n\n" + formatProposal(order.proposal));
+    GmailApp.sendEmail(order.email, "DHC | Időpont visszaigazolva",
+      "Kedves " + order.name + "!\n\nKöszönjük, az időpontot rögzítettük:\n" + formatProposal(order.proposal) +
+      "\n\nGoogle Naptár: " + googleUrl + "\n\nAz Apple Naptárhoz csatoltuk az .ics fájlt.\n\nDHC csapata",
+      { name:"DHC Dirty House Cleaning", replyTo:ADMIN_EMAIL,
+        attachments:[Utilities.newBlob(ics, "text/calendar", "DHC-idopont.ics")] });
+  } catch (mailError) {
+    console.error("Visszaigazoló e-mail küldése nem sikerült: " + mailError);
+  }
+  return page("Az időpontot sikeresen elfogadta.", "<p>A DHC naptárába bekerült. A visszaigazoló e-mail küldését is megpróbáltuk.</p>");
 }
 
 function changePage(order, token) {
@@ -188,6 +324,66 @@ function customerChange(data) {
     order.name + " másik időpontot szeretne.\nKérés: " + order.customerRequest + "\nMegjegyzés: " + order.customerNote +
     "\n\nAjánlatkérés:\n" + order.summary, { name:"DHC weboldal", replyTo:ADMIN_EMAIL });
   return {ok:true};
+}
+
+function getBusyIntervals(startValue, endValue) {
+  const start = String(startValue || ""), end = String(endValue || start);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || end < start) return {ok:false,error:"invalid_range"};
+  expireOldPendingOrders();
+  const from = Utilities.parseDate(start + " 00:00", TZ, "yyyy-MM-dd HH:mm");
+  const to = new Date(Utilities.parseDate(end + " 00:00", TZ, "yyyy-MM-dd HH:mm").getTime() + 86400000);
+  const cal = CalendarApp.getCalendarById(CALENDAR_ID);
+  if (!cal) throw new Error("DHC naptár nem érhető el.");
+  const busy = cal.getEvents(from, to).filter(ev => ev.getTransparency() !== CalendarApp.EventTransparency.TRANSPARENT)
+    .map(ev => ({start:ev.getStartTime().toISOString(),end:ev.getEndTime().toISOString()}));
+  return {ok:true,busy};
+}
+
+function setupExpiryTrigger() {
+  const exists = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === "expireOldPendingOrders");
+  if (!exists) ScriptApp.newTrigger("expireOldPendingOrders").timeBased().everyMinutes(15).create();
+  return "A 24 órás függő foglalások automatikus takarítása aktív.";
+}
+
+function expireOldPendingOrders() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;
+  try { expireOldPendingOrdersUnlocked(); }
+  finally { lock.releaseLock(); }
+}
+
+function expireOldPendingOrdersUnlocked() {
+  const all = PROP.getProperties();
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  Object.keys(all).filter(k => k.indexOf("DHC_ORDER_") === 0).forEach(key => {
+    try {
+      const order = JSON.parse(all[key]);
+      if (["new", "offered"].indexOf(order.status) === -1 || !order.createdAt || Date.parse(order.createdAt) > cutoff) return;
+      expireOrder(order);
+    } catch (err) { console.error("Pending expiry failed: " + err); }
+  });
+}
+
+function expireOrder(order) {
+  // Előbb a D1 holdot szabadítjuk fel; naptárhiba esetén a foglaltság nem vész el.
+  syncBookingToWorker(order, "expired", "", "", "");
+  const cal = CalendarApp.getCalendarById(CALENDAR_ID);
+  if (order.tentativeEventId && !cal) throw new Error("A DHC naptár nem érhető el, a függő foglalás nem szabadítható fel biztonságosan.");
+  if (order.tentativeEventId && cal) {
+    const event = cal.getEventById(order.tentativeEventId);
+    if (event) event.deleteEvent();
+  }
+  order.status = "expired";
+  order.expiredAt = new Date().toISOString();
+  order.tentativeEventId = "";
+  PROP.setProperty("DHC_ORDER_" + order.id, JSON.stringify(order));
+}
+
+function withScriptLock(callback) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { return callback(); }
+  finally { lock.releaseLock(); }
 }
 
 function getRequestedDuration(summary) {
