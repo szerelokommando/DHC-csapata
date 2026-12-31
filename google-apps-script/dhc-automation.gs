@@ -35,6 +35,24 @@ function doGet(e) {
   const id = String(p.id || "");
   const token = String(p.token || "");
   const mode = String(p.mode || "admin");
+  if (mode === "availability") {
+    if (String(p.secret || "") !== PROP.getProperty("DHC_AUTOMATION_SECRET")) return output({ ok:false, error:"unauthorized" });
+    try {
+      expireOldPendingOrders();
+      const start = String(p.start || ""), end = String(p.end || start);
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(start) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(end) || end < start) return output({ok:false,error:"invalid_range"});
+      const from = Utilities.parseDate(start + " 00:00", TZ, "yyyy-MM-dd HH:mm");
+      const to = new Date(Utilities.parseDate(end + " 00:00", TZ, "yyyy-MM-dd HH:mm").getTime() + 86400000);
+      const cal = CalendarApp.getCalendarById(CALENDAR_ID);
+      if (!cal) throw new Error("DHC naptár nem érhető el.");
+      const busy = cal.getEvents(from, to).filter(ev => ev.getTransparency() !== CalendarApp.EventTransparency.TRANSPARENT)
+        .map(ev => ({start:ev.getStartTime().toISOString(),end:ev.getEndTime().toISOString()}));
+      return output({ok:true,busy});
+    } catch (err) {
+      console.error(err);
+      return output({ok:false,error:"calendar_unavailable"});
+    }
+  }
   const order = getOrder(id, token);
   if (!order) return page("Érvénytelen vagy lejárt hivatkozás.", "");
   if (mode === "admin") return adminPage(order, token);
@@ -76,7 +94,7 @@ function createPending(data) {
   GmailApp.sendEmail(order.email, "Megkaptuk a DHC ajánlatkérését",
     "Kedves " + order.name + "!\n\nKöszönjük megkeresését, ajánlatkérése megérkezett a DHC csapatához. Hamarosan felvesszük Önnel a kapcsolatot, és egyeztetjük a vállalható időpontot.\n\nDHC Dirty House Cleaning\n+36 70 857 6483",
     { name: "DHC Dirty House Cleaning", replyTo: ADMIN_EMAIL });
-  return { ok: true, pending: true, adminNotified: true, customerAcknowledged: true };
+  return { ok: true, pending: true, adminNotified: true, customerAcknowledged: true, tentativeEventId: order.tentativeEventId || "" };
 }
 
 function createTentativeCalendarEvent(order) {
@@ -93,7 +111,7 @@ function createTentativeCalendarEvent(order) {
     description: "ÜGYFÉL ÁLTAL KÉRT, MÉG NEM JÓVÁHAGYOTT IDŐPONT.\nEz csak előzetes jelölés, nem végleges foglalás.\n\n" + order.summary
   });
   event.setColor(CalendarApp.EventColor.GREEN);
-  event.setTransparency(CalendarApp.EventTransparency.TRANSPARENT);
+  event.setTransparency(CalendarApp.EventTransparency.OPAQUE);
   return event;
 }
 
@@ -188,6 +206,25 @@ function customerChange(data) {
     order.name + " másik időpontot szeretne.\nKérés: " + order.customerRequest + "\nMegjegyzés: " + order.customerNote +
     "\n\nAjánlatkérés:\n" + order.summary, { name:"DHC weboldal", replyTo:ADMIN_EMAIL });
   return {ok:true};
+}
+
+function expireOldPendingOrders() {
+  const all = PROP.getProperties();
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  const cal = CalendarApp.getCalendarById(CALENDAR_ID);
+  Object.keys(all).filter(k => k.indexOf("DHC_ORDER_") === 0).forEach(key => {
+    try {
+      const order = JSON.parse(all[key]);
+      if (order.status !== "new" || !order.createdAt || Date.parse(order.createdAt) > cutoff) return;
+      if (order.tentativeEventId && cal) {
+        const event = cal.getEventById(order.tentativeEventId);
+        if (event) event.deleteEvent();
+      }
+      order.status = "expired";
+      order.expiredAt = new Date().toISOString();
+      PROP.setProperty(key, JSON.stringify(order));
+    } catch (err) { console.error("Pending expiry failed: " + err); }
+  });
 }
 
 function getRequestedDuration(summary) {
