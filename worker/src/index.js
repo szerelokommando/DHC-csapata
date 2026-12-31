@@ -76,6 +76,37 @@ export default {
         databaseConfigured: Boolean(env.DB)
       }, 200, headers);
     }
+    if (headers["Access-Control-Allow-Origin"] === "null") {
+      return json({ error: "Origin not allowed" }, 403, headers);
+    }
+    if (req.method === "GET" && url.pathname === "/api/availability") {
+      const start = url.searchParams.get("start") || "";
+      const end = url.searchParams.get("end") || start;
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(start) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(end) || end < start) {
+        return json({ error: "Érvénytelen dátumtartomány." }, 400, headers);
+      }
+      if (!env.DB || !env.GOOGLE_AUTOMATION_URL || !env.GOOGLE_AUTOMATION_SECRET) {
+        return json({ error: "A foglalási naptár nincs teljesen konfigurálva." }, 503, headers);
+      }
+      try {
+        await env.DB.prepare("UPDATE booking_holds SET status='expired' WHERE status='pending' AND expires_at <= datetime('now')").run();
+        const calendarUrl = new URL(env.GOOGLE_AUTOMATION_URL);
+        calendarUrl.searchParams.set("mode", "availability");
+        calendarUrl.searchParams.set("secret", env.GOOGLE_AUTOMATION_SECRET);
+        calendarUrl.searchParams.set("start", start);
+        calendarUrl.searchParams.set("end", end);
+        const calendarResponse = await fetch(calendarUrl.toString(), { signal: AbortSignal.timeout(15000) });
+        const calendarData = await calendarResponse.json().catch(() => ({}));
+        if (!calendarResponse.ok || calendarData.ok !== true) throw new Error("Google Calendar availability unavailable");
+        const holds = await env.DB.prepare(
+          "SELECT start_at AS start, end_at AS end FROM booking_holds WHERE start_at < ? AND end_at > ? AND (status='confirmed' OR (status='pending' AND expires_at > datetime('now')))"
+        ).bind(end + "T23:59:59", start + "T00:00:00").all();
+        return json({ ok: true, busy: [...(calendarData.busy || []), ...(holds.results || [])] }, 200, headers);
+      } catch (error) {
+        console.error("Availability error", error?.message);
+        return json({ error: "A szabad időpontok most nem tölthetők be." }, 502, headers);
+      }
+    }
     if (req.method !== "POST") return json({ error: "Not found" }, 404, headers);
     if (headers["Access-Control-Allow-Origin"] === "null") {
       return json({ error: "Origin not allowed" }, 403, headers);
@@ -177,16 +208,48 @@ export default {
 
       const summary = String(body.summary || "").slice(0, 5000);
       const transcript = JSON.stringify((Array.isArray(body.transcript) ? body.transcript : []).slice(-16)).slice(0, 12000);
+      const bookingStart = String(body.bookingStart || "");
+      const bookingEnd = String(body.bookingEnd || "");
+      const hasBooking = Boolean(bookingStart || bookingEnd);
+      if (hasBooking && (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(bookingStart) ||
+          !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(bookingEnd) ||
+          Date.parse(bookingEnd) <= Date.parse(bookingStart) ||
+          Date.parse(bookingEnd) - Date.parse(bookingStart) < 6*3600000 ||
+          Date.parse(bookingEnd) - Date.parse(bookingStart) > 10*3600000)) {
+        return json({ error: "Érvénytelen foglalási idősáv. 6–10 órás időtartam választható." }, 400, headers);
+      }
 
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return json({ error: "Az automatikus visszaigazoláshoz érvényes e-mail-cím szükséges." }, 400, headers);
       }
 
       try {
+        if (hasBooking) {
+          const checkUrl = new URL(env.GOOGLE_AUTOMATION_URL);
+          checkUrl.searchParams.set("mode", "availability");
+          checkUrl.searchParams.set("secret", env.GOOGLE_AUTOMATION_SECRET);
+          checkUrl.searchParams.set("start", bookingStart.slice(0,10));
+          checkUrl.searchParams.set("end", bookingEnd.slice(0,10));
+          const checkResponse = await fetch(checkUrl.toString(), { signal: AbortSignal.timeout(15000) });
+          const checkData = await checkResponse.json().catch(() => ({}));
+          if (!checkResponse.ok || checkData.ok !== true) return json({ error: "A naptár foglaltsága nem ellenőrizhető. Próbálja újra." }, 503, headers);
+          const overlapsCalendar = (checkData.busy || []).some(x => Date.parse(x.start) < Date.parse(bookingEnd) && Date.parse(x.end) > Date.parse(bookingStart));
+          if (overlapsCalendar) return json({ error: "Ezt az időpontot időközben lefoglalták. Válasszon másikat." }, 409, headers);
+        }
+
         const inserted = await env.DB.prepare(
           "INSERT INTO leads (created_at,name,phone,email,summary,transcript,consent) VALUES (datetime('now'),?,?,?,?,?,1)"
         ).bind(name, phone, email, summary, transcript).run();
         const leadId = inserted.meta?.last_row_id || null;
+        if (hasBooking && leadId) {
+          const hold = await env.DB.prepare(
+            "INSERT INTO booking_holds (lead_id,start_at,end_at,status,expires_at,created_at) SELECT ?,?,?, 'pending', datetime('now','+24 hours'), datetime('now') WHERE NOT EXISTS (SELECT 1 FROM booking_holds WHERE status IN ('pending','confirmed') AND (status='confirmed' OR expires_at > datetime('now')) AND start_at < ? AND end_at > ?)"
+          ).bind(leadId, bookingStart, bookingEnd, bookingEnd, bookingStart).run();
+          if (!hold.meta?.changes) {
+            await env.DB.prepare("DELETE FROM leads WHERE id=?").bind(leadId).run();
+            return json({ error: "Ezt az időpontot időközben másik ügyfél lefoglalta. Válasszon másikat." }, 409, headers);
+          }
+        }
 
         let calendarQueued = false;
         if (env.GOOGLE_AUTOMATION_URL && env.GOOGLE_AUTOMATION_SECRET && leadId) {
@@ -205,6 +268,10 @@ export default {
             });
             const result = await automation.json().catch(() => ({}));
             calendarQueued = automation.ok && result.ok === true;
+            if (hasBooking && calendarQueued && result.tentativeEventId) {
+              await env.DB.prepare("UPDATE booking_holds SET calendar_event_id=? WHERE lead_id=?")
+                .bind(String(result.tentativeEventId), leadId).run();
+            }
             if (!calendarQueued) console.error("Google automation rejected lead", automation.status, JSON.stringify(result).slice(0,1000));
           } catch (automationError) {
             console.error("Google automation error", automationError?.message);
