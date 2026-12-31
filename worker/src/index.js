@@ -90,12 +90,13 @@ export default {
       }
       try {
         await env.DB.prepare("UPDATE booking_holds SET status='expired' WHERE status='pending' AND expires_at <= datetime('now')").run();
-        const calendarUrl = new URL(env.GOOGLE_AUTOMATION_URL);
-        calendarUrl.searchParams.set("mode", "availability");
-        calendarUrl.searchParams.set("secret", env.GOOGLE_AUTOMATION_SECRET);
-        calendarUrl.searchParams.set("start", start);
-        calendarUrl.searchParams.set("end", end);
-        const calendarResponse = await fetch(calendarUrl.toString(), { signal: AbortSignal.timeout(15000) });
+        const calendarResponse = await fetch(env.GOOGLE_AUTOMATION_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "availability", secret: env.GOOGLE_AUTOMATION_SECRET, start, end }),
+          redirect: "follow",
+          signal: AbortSignal.timeout(15000)
+        });
         const calendarData = await calendarResponse.json().catch(() => ({}));
         if (!calendarResponse.ok || calendarData.ok !== true) throw new Error("Google Calendar availability unavailable");
         const holds = await env.DB.prepare(
@@ -225,12 +226,16 @@ export default {
 
       try {
         if (hasBooking) {
-          const checkUrl = new URL(env.GOOGLE_AUTOMATION_URL);
-          checkUrl.searchParams.set("mode", "availability");
-          checkUrl.searchParams.set("secret", env.GOOGLE_AUTOMATION_SECRET);
-          checkUrl.searchParams.set("start", bookingStart.slice(0,10));
-          checkUrl.searchParams.set("end", bookingEnd.slice(0,10));
-          const checkResponse = await fetch(checkUrl.toString(), { signal: AbortSignal.timeout(15000) });
+          if (!env.GOOGLE_AUTOMATION_URL || !env.GOOGLE_AUTOMATION_SECRET) {
+            return json({ error: "A foglalási naptár nincs teljesen konfigurálva." }, 503, headers);
+          }
+          const checkResponse = await fetch(env.GOOGLE_AUTOMATION_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "availability", secret: env.GOOGLE_AUTOMATION_SECRET, start: bookingStart.slice(0,10), end: bookingEnd.slice(0,10) }),
+            redirect: "follow",
+            signal: AbortSignal.timeout(15000)
+          });
           const checkData = await checkResponse.json().catch(() => ({}));
           if (!checkResponse.ok || checkData.ok !== true) return json({ error: "A naptár foglaltsága nem ellenőrizhető. Próbálja újra." }, 503, headers);
           const overlapsCalendar = (checkData.busy || []).some(x => Date.parse(x.start) < Date.parse(bookingEnd) && Date.parse(x.end) > Date.parse(bookingStart));
