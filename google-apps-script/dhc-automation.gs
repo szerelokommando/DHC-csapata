@@ -14,7 +14,8 @@ function doPost(e) {
   try {
     const p = (e && e.parameter) || {};
     const data = p.payload ? Object.assign({}, JSON.parse(p.payload), p) : JSON.parse((e.postData && e.postData.contents) || "{}");
-    if (data.secret !== PROP.getProperty("DHC_AUTOMATION_SECRET") && !validToken(data.id, data.token)) {
+    const configuredSecret = PROP.getProperty("DHC_AUTOMATION_SECRET");
+    if ((!configuredSecret || data.secret !== configuredSecret) && !validToken(data.id, data.token)) {
       return output({ ok: false, error: "unauthorized" });
     }
     let result;
