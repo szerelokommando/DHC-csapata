@@ -22,6 +22,7 @@ function doPost(e) {
     if (data.action === "createPending") result = withScriptLock(() => createPending(data));
     else if (data.action === "availability") result = getBusyIntervals(data.start, data.end);
     else if (data.action === "propose") result = withScriptLock(() => propose(data));
+    else if (data.action === "accept") return withScriptLock(() => acceptOfferById(data.id, data.token));
     else if (data.action === "customerChange") result = customerChange(data);
     else result = { ok: false, error: "unknown_action" };
     if (p.payload && result.ok) return page("Sikeresen elküldve", "<p>A műveletet rögzítettük. Ezt az ablakot bezárhatod.</p>");
@@ -58,7 +59,7 @@ function doGet(e) {
   const order = getOrder(id, token);
   if (!order) return page("Érvénytelen vagy lejárt hivatkozás.", "");
   if (mode === "admin") return adminPage(order, token);
-  if (mode === "accept") return withScriptLock(() => acceptOffer(order, token));
+  if (mode === "accept") return acceptConfirmationPage(order, token);
   if (mode === "change") return changePage(order, token);
   return page("Érvénytelen hivatkozás.", "");
 }
@@ -95,16 +96,27 @@ function createPending(data) {
   }
   const adminUrl = ScriptApp.getService().getUrl() + "?mode=admin&id=" + encodeURIComponent(id) + "&token=" + encodeURIComponent(order.token);
   const asap = /Időzítés:\s*Amint lehetséges/i.test(order.summary);
-  GmailApp.sendEmail(ADMIN_EMAIL,
-    asap ? "DHC | Azonnali időpont-egyeztetés szükséges" : "DHC | Új ajánlatkérés érkezett",
-    "Új ajánlatkérés érkezett.\n\n" + order.summary +
-    (asap ? "\n\nAz ügyfél a lehető leghamarabb kéri a munkát. A link megnyitásával töltsd ki az időpont-ajánló kérdőívet:" : "\n\nAz időpont egyeztetéséhez nyisd meg az adatlapot:") +
-    "\n" + adminUrl,
-    { name: "DHC weboldal", replyTo: ADMIN_EMAIL });
-  GmailApp.sendEmail(order.email, "Megkaptuk a DHC ajánlatkérését",
-    "Kedves " + order.name + "!\n\nKöszönjük megkeresését, ajánlatkérése megérkezett a DHC csapatához. Hamarosan felvesszük Önnel a kapcsolatot, és egyeztetjük a vállalható időpontot.\n\nDHC Dirty House Cleaning\n+36 70 857 6483",
-    { name: "DHC Dirty House Cleaning", replyTo: ADMIN_EMAIL });
-  return { ok: true, pending: true, adminNotified: true, customerAcknowledged: true, tentativeEventId: order.tentativeEventId || "" };
+  let adminNotified = false, customerAcknowledged = false;
+  try {
+    GmailApp.sendEmail(ADMIN_EMAIL,
+      asap ? "DHC | Azonnali időpont-egyeztetés szükséges" : "DHC | Új ajánlatkérés érkezett",
+      "Új ajánlatkérés érkezett.\n\n" + order.summary +
+      (asap ? "\n\nAz ügyfél a lehető leghamarabb kéri a munkát. A link megnyitásával töltsd ki az időpont-ajánló kérdőívet:" : "\n\nAz időpont egyeztetéséhez nyisd meg az adatlapot:") +
+      "\n" + adminUrl,
+      { name: "DHC weboldal", replyTo: ADMIN_EMAIL });
+    adminNotified = true;
+  } catch (mailError) {
+    console.error("DHC admin értesítő e-mail nem ment ki: " + mailError);
+  }
+  try {
+    GmailApp.sendEmail(order.email, "Megkaptuk a DHC ajánlatkérését",
+      "Kedves " + order.name + "!\n\nKöszönjük megkeresését, ajánlatkérése megérkezett a DHC csapatához. Hamarosan felvesszük Önnel a kapcsolatot, és egyeztetjük a vállalható időpontot.\n\nDHC Dirty House Cleaning\n+36 70 857 6483",
+      { name: "DHC Dirty House Cleaning", replyTo: ADMIN_EMAIL });
+    customerAcknowledged = true;
+  } catch (mailError) {
+    console.error("DHC ügyfél-visszaigazoló e-mail nem ment ki: " + mailError);
+  }
+  return { ok: true, pending: true, adminNotified, customerAcknowledged, tentativeEventId: order.tentativeEventId || "" };
 }
 
 function createTentativeCalendarEvent(order) {
@@ -147,7 +159,7 @@ function adminPage(order, token) {
     '<input type="hidden" name="payload" value="' + escAttr(JSON.stringify({action:"propose",id:order.id,token:token})) + '">' +
     '<label>Legkorábbi vállalható dátum<input name="date" type="date" required></label>' +
     '<label>Kezdés időpontja<input name="time" type="time" required></label>' +
-    '<label>Várható időtartam (óra)<input name="duration" type="number" min="1" max="72" value="' + escAttr(String(getRequestedDuration(order.summary))) + '" required></label>' +
+    '<label>Várható időtartam (óra)<input name="duration" type="number" min="6" max="10" value="' + escAttr(String(Math.max(6, Math.min(10, getRequestedDuration(order.summary))))) + '" required></label>' +
     '<label>Másik lehetséges időpont (nem kötelező)<input name="alternative" type="text" placeholder="Pl. péntek délelőtt"></label>' +
     '<label>Megjegyzés az ügyfélnek<textarea name="note" rows="4"></textarea></label>' +
     '<button type="submit">Időpontajánlat elküldése</button></form>';
@@ -158,7 +170,8 @@ function propose(data) {
   const order = getOrder(data.id, data.token);
   if (!order) throw new Error("Érvénytelen hivatkozás.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data.date || "") || !/^\d{2}:\d{2}$/.test(data.time || "")) throw new Error("Adj meg érvényes dátumot és időpontot.");
-  const duration = Math.max(1, Math.min(72, Number(data.duration) || 1));
+  const duration = Number(data.duration);
+  if (!Number.isFinite(duration) || duration < 6 || duration > 10) throw new Error("A vállalható időtartam 6–10 óra lehet.");
   const start = Utilities.parseDate(data.date + " " + data.time, TZ, "yyyy-MM-dd HH:mm");
   const end = new Date(start.getTime() + duration * 3600000);
   const previousEventId = order.tentativeEventId || "";
@@ -180,6 +193,23 @@ function propose(data) {
     "\n\nAz időpont csak az Ön jóváhagyása után válik véglegessé.\n\nDHC csapata",
     { name:"DHC Dirty House Cleaning", replyTo:ADMIN_EMAIL });
   return { ok:true };
+}
+
+function acceptConfirmationPage(order, token) {
+  if (order.status === "confirmed") return page("Az időpontot már visszaigazoltuk.", "<p>A DHC naptárába már bekerült.</p>");
+  if (order.status !== "offered" || !order.proposal) return page("Ehhez az ajánlatkéréshez jelenleg nincs elfogadható időpont.");
+  const action = JSON.stringify({action:"accept",id:order.id,token:token});
+  const body = "<p>A felajánlott időpont:</p><pre>" + esc(formatProposal(order.proposal)) + "</pre>" +
+    '<form method="post" action="' + ScriptApp.getService().getUrl() + '">' +
+    '<input type="hidden" name="payload" value="' + escAttr(action) + '">' +
+    '<button type="submit">Időpont elfogadása</button></form>';
+  return page("Időpont elfogadása", body);
+}
+
+function acceptOfferById(id, token) {
+  const order = getOrder(id, token);
+  if (!order) return page("Érvénytelen vagy lejárt hivatkozás.", "");
+  return acceptOffer(order, token);
 }
 
 function acceptOffer(order, token) {
