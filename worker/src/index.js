@@ -276,8 +276,14 @@ export default {
             const result = await automation.json().catch(() => ({}));
             calendarQueued = automation.ok && result.ok === true && (!hasBooking || Boolean(result.tentativeEventId));
             if (hasBooking && calendarQueued && result.tentativeEventId) {
-              await env.DB.prepare("UPDATE booking_holds SET calendar_event_id=? WHERE lead_id=?")
-                .bind(String(result.tentativeEventId), leadId).run();
+              try {
+                await env.DB.prepare("UPDATE booking_holds SET calendar_event_id=? WHERE lead_id=?")
+                  .bind(String(result.tentativeEventId), leadId).run();
+              } catch (holdSyncError) {
+                // Google Calendar is still the authoritative busy source; keep the booking rather than
+                // deleting a valid calendar hold because this optional metadata update failed.
+                console.error("Booking hold event-ID sync failed", holdSyncError?.message);
+              }
             }
             if (!calendarQueued) console.error("Google automation rejected lead", automation.status, JSON.stringify(result).slice(0,1000));
           } catch (automationError) {
