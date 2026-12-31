@@ -181,9 +181,13 @@ function propose(data) {
   order.status = "offered";
   PROP.setProperty("DHC_ORDER_" + order.id, JSON.stringify(order));
   if (previousEventId && previousEventId !== order.tentativeEventId) {
-    const cal = CalendarApp.getCalendarById(CALENDAR_ID);
-    const previous = cal && cal.getEventById(previousEventId);
-    if (previous) previous.deleteEvent();
+    try {
+      const cal = CalendarApp.getCalendarById(CALENDAR_ID);
+      const previous = cal && cal.getEventById(previousEventId);
+      if (previous) previous.deleteEvent();
+    } catch (cleanupError) {
+      console.error("Korábbi feltételes naptárjelölés törlése nem sikerült: " + cleanupError);
+    }
   }
   const base = ScriptApp.getService().getUrl() + "?id=" + encodeURIComponent(order.id) + "&token=" + encodeURIComponent(order.token);
   GmailApp.sendEmail(order.email, "DHC | Időpontajánlat az Ön takarításához",
@@ -231,8 +235,12 @@ function acceptOffer(order, token) {
     return page("Az időpontot időközben más foglalás érinti.", "<p>Kérjük, válaszoljon az ajánlati e-mailre, és egyeztetünk másik időpontot.</p>");
   }
   if (order.tentativeEventId) {
-    const tentative = cal.getEventById(order.tentativeEventId);
-    if (tentative) tentative.deleteEvent();
+    try {
+      const tentative = cal.getEventById(order.tentativeEventId);
+      if (tentative) tentative.deleteEvent();
+    } catch (cleanupError) {
+      console.error("Feltételes esemény törlése nem sikerült, a végleges foglalás ettől még létrejött: " + cleanupError);
+    }
   }
   order.status = "confirmed";
   order.confirmedAt = new Date().toISOString();
