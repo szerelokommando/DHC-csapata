@@ -149,8 +149,8 @@ export default {
         ).bind(status, start, end, status, eventId, leadId, leadId, end, start).run();
         if (!result.meta?.changes && status === "pending") {
           const created = await env.DB.prepare(
-            "INSERT INTO booking_holds (lead_id,start_at,end_at,status,expires_at,calendar_event_id,created_at) SELECT ?,?,?, 'pending', datetime('now','+24 hours'), NULLIF(?,''), datetime('now') WHERE EXISTS (SELECT 1 FROM leads WHERE id=?) AND NOT EXISTS (SELECT 1 FROM booking_holds WHERE (status='confirmed' OR (status='pending' AND expires_at>datetime('now'))) AND start_at<? AND end_at>?)"
-          ).bind(leadId, start, end, eventId, leadId, end, start).run();
+            "INSERT OR IGNORE INTO booking_holds (lead_id,start_at,end_at,status,expires_at,calendar_event_id,created_at) SELECT ?,?,?, 'pending', datetime('now','+24 hours'), NULLIF(?,''), datetime('now') WHERE EXISTS (SELECT 1 FROM leads WHERE id=?) AND NOT EXISTS (SELECT 1 FROM booking_holds WHERE lead_id<>? AND (status='confirmed' OR (status='pending' AND expires_at>datetime('now'))) AND start_at<? AND end_at>?)"
+          ).bind(leadId, start, end, eventId, leadId, leadId, end, start).run();
           if (!created.meta?.changes) return json({ error: "Booking hold missing or conflicting" }, 409, headers);
         } else if (!result.meta?.changes) {
           return json({ error: "Booking hold missing or conflicting" }, 409, headers);
