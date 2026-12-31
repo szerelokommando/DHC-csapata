@@ -120,6 +120,41 @@ export default {
       return json({ error: "Hibás kérés." }, 400, headers);
     }
 
+    if (url.pathname === "/api/booking-sync") {
+      if (!env.DB || !env.GOOGLE_AUTOMATION_SECRET || body.secret !== env.GOOGLE_AUTOMATION_SECRET) {
+        return json({ error: "Unauthorized" }, 401, headers);
+      }
+      const leadId = Number(body.leadId);
+      const status = String(body.status || "");
+      const start = String(body.start || "");
+      const end = String(body.end || "");
+      const eventId = String(body.eventId || "").slice(0, 500);
+      if (!Number.isSafeInteger(leadId) || leadId <= 0 || !["pending", "confirmed", "expired"].includes(status)) {
+        return json({ error: "Invalid booking sync payload" }, 400, headers);
+      }
+      if (status !== "expired" && (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(start) ||
+          !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(end) ||
+          !Number.isFinite(Date.parse(start)) || !Number.isFinite(Date.parse(end)) || Date.parse(end) <= Date.parse(start))) {
+        return json({ error: "Invalid booking interval" }, 400, headers);
+      }
+      try {
+        if (status === "expired") {
+          const result = await env.DB.prepare(
+            "UPDATE booking_holds SET status='expired', expires_at=NULL WHERE lead_id=? AND status='pending'"
+          ).bind(leadId).run();
+          return json({ ok: true, changed: Boolean(result.meta?.changes) }, 200, headers);
+        }
+        const result = await env.DB.prepare(
+          "UPDATE booking_holds SET status=?, start_at=?, end_at=?, expires_at=CASE WHEN ?='confirmed' THEN NULL ELSE expires_at END, calendar_event_id=COALESCE(NULLIF(?,''),calendar_event_id) WHERE lead_id=? AND status='pending' AND NOT EXISTS (SELECT 1 FROM booking_holds other WHERE other.lead_id<>? AND (other.status='confirmed' OR (other.status='pending' AND other.expires_at>datetime('now'))) AND other.start_at<? AND other.end_at>?)"
+        ).bind(status, start, end, status, eventId, leadId, leadId, end, start).run();
+        if (!result.meta?.changes) return json({ error: "Booking hold missing or conflicting" }, 409, headers);
+        return json({ ok: true }, 200, headers);
+      } catch (error) {
+        console.error("Booking sync error", error?.message);
+        return json({ error: "Booking sync failed" }, 500, headers);
+      }
+    }
+
     if (url.pathname === "/api/chat") {
       if (!env.GEMINI_API_KEY) return json({ error: "Az AI API-kulcs még nincs beállítva." }, 503, headers);
 
