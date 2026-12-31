@@ -76,7 +76,7 @@ export default {
         databaseConfigured: Boolean(env.DB)
       }, 200, headers);
     }
-    if (headers["Access-Control-Allow-Origin"] === "null") {
+    if (headers["Access-Control-Allow-Origin"] === "null" && req.headers.get("Origin")) {
       return json({ error: "Origin not allowed" }, 403, headers);
     }
     if (req.method === "GET" && url.pathname === "/api/availability") {
@@ -109,7 +109,7 @@ export default {
       }
     }
     if (req.method !== "POST") return json({ error: "Not found" }, 404, headers);
-    if (headers["Access-Control-Allow-Origin"] === "null") {
+    if (headers["Access-Control-Allow-Origin"] === "null" && req.headers.get("Origin")) {
       return json({ error: "Origin not allowed" }, 403, headers);
     }
 
@@ -132,8 +132,8 @@ export default {
       if (!Number.isSafeInteger(leadId) || leadId <= 0 || !["pending", "confirmed", "expired"].includes(status)) {
         return json({ error: "Invalid booking sync payload" }, 400, headers);
       }
-      if (status !== "expired" && (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(start) ||
-          !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(end) ||
+      if (status !== "expired" && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(start) ||
+          !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(end) ||
           !Number.isFinite(Date.parse(start)) || !Number.isFinite(Date.parse(end)) || Date.parse(end) <= Date.parse(start))) {
         return json({ error: "Invalid booking interval" }, 400, headers);
       }
