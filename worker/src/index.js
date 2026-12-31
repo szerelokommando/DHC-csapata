@@ -274,7 +274,7 @@ export default {
               signal: AbortSignal.timeout(15000)
             });
             const result = await automation.json().catch(() => ({}));
-            calendarQueued = automation.ok && result.ok === true;
+            calendarQueued = automation.ok && result.ok === true && (!hasBooking || Boolean(result.tentativeEventId));
             if (hasBooking && calendarQueued && result.tentativeEventId) {
               await env.DB.prepare("UPDATE booking_holds SET calendar_event_id=? WHERE lead_id=?")
                 .bind(String(result.tentativeEventId), leadId).run();
