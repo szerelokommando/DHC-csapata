@@ -222,6 +222,12 @@ function getBusyIntervals(startValue, endValue) {
   return {ok:true,busy};
 }
 
+function setupExpiryTrigger() {
+  const exists = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === "expireOldPendingOrders");
+  if (!exists) ScriptApp.newTrigger("expireOldPendingOrders").timeBased().everyMinutes(15).create();
+  return "A 24 órás függő foglalások automatikus takarítása aktív.";
+}
+
 function expireOldPendingOrders() {
   const all = PROP.getProperties();
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
