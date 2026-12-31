@@ -10,6 +10,33 @@ const ADMIN_EMAIL = "dhcdhc62@gmail.com";
 const CALENDAR_ID = PROP.getProperty("DHC_CALENDAR_ID") || "dhcdhc62@gmail.com";
 const TZ = "Europe/Budapest";
 
+// A Cloudflare Worker D1 foglalási rekordjának biztonságos szinkronizálása.
+// Script Properties: DHC_WORKER_SYNC_URL = https://dhc-ai-api.<account>.workers.dev/api/booking-sync
+function syncBookingToWorker(order, status, start, end, eventId) {
+  const endpoint = PROP.getProperty("DHC_WORKER_SYNC_URL");
+  const secret = PROP.getProperty("DHC_AUTOMATION_SECRET");
+  if (!endpoint || !secret) throw new Error("A DHC_WORKER_SYNC_URL vagy DHC_AUTOMATION_SECRET nincs beállítva.");
+  const response = UrlFetchApp.fetch(endpoint, {
+    method: "post",
+    contentType: "application/json",
+    payload: JSON.stringify({
+      secret: secret,
+      leadId: String(order.id),
+      status: status,
+      start: start ? new Date(start).toISOString() : "",
+      end: end ? new Date(end).toISOString() : "",
+      eventId: eventId || ""
+    }),
+    muteHttpExceptions: true
+  });
+  const result = JSON.parse(response.getContentText() || "{}");
+  if (response.getResponseCode() < 200 || response.getResponseCode() >= 300 || result.ok !== true) {
+    throw new Error("D1 foglalási szinkron sikertelen: " + (result.error || response.getResponseCode()));
+  }
+  return result;
+}
+
+
 function doPost(e) {
   try {
     const p = (e && e.parameter) || {};
@@ -177,6 +204,12 @@ function propose(data) {
   const end = new Date(start.getTime() + duration * 3600000);
   const previousEventId = order.tentativeEventId || "";
   const proposedEvent = createBlockingEvent(order, start, end, "FELTÉTELES AJÁNLAT | " + order.name + " | DHC", previousEventId);
+  try {
+    syncBookingToWorker(order, "pending", start, end, proposedEvent.getId());
+  } catch (syncError) {
+    try { proposedEvent.deleteEvent(); } catch (cleanupError) { console.error("Új ajánlati esemény visszavonása nem sikerült: " + cleanupError); }
+    throw syncError;
+  }
   order.tentativeEventId = proposedEvent.getId();
   order.proposal = { date:data.date, time:data.time, duration, alternative:String(data.alternative || ""), note:String(data.note || "") };
   order.status = "offered";
@@ -232,7 +265,10 @@ function acceptOffer(order, token) {
   let event;
   try {
     event = createBlockingEvent(order, start, end, "DHC takarítás | " + order.name, order.tentativeEventId || "");
+    event.setTransparency(CalendarApp.EventTransparency.OPAQUE);
+    syncBookingToWorker(order, "confirmed", start, end, event.getId());
   } catch (err) {
+    if (event) { try { event.deleteEvent(); } catch (cleanupError) { console.error("Sikertelen végleges esemény törlése nem sikerült: " + cleanupError); } }
     console.error("Foglalás elfogadása sikertelen: " + err);
     return page("Az időpontot időközben más foglalás érinti.", "<p>Kérjük, válaszoljon az ajánlati e-mailre, és egyeztetünk másik időpontot.</p>");
   }
@@ -328,7 +364,7 @@ function expireOldPendingOrdersUnlocked() {
   });
 }
 
-function expireOrder(order) {
+function expireOrder(order) {\n  // Előbb a D1 holdot szabadítjuk fel; naptárhiba esetén a foglaltság nem vész el.\n  syncBookingToWorker(order, "expired", "", "", "");
   const cal = CalendarApp.getCalendarById(CALENDAR_ID);
   if (order.tentativeEventId && !cal) throw new Error("A DHC naptár nem érhető el, a függő foglalás nem szabadítható fel biztonságosan.");
   if (order.tentativeEventId && cal) {
