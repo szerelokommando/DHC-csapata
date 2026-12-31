@@ -147,7 +147,14 @@ export default {
         const result = await env.DB.prepare(
           "UPDATE booking_holds SET status=?, start_at=?, end_at=?, expires_at=CASE WHEN ?='confirmed' THEN NULL ELSE expires_at END, calendar_event_id=COALESCE(NULLIF(?,''),calendar_event_id) WHERE lead_id=? AND status='pending' AND NOT EXISTS (SELECT 1 FROM booking_holds other WHERE other.lead_id<>? AND (other.status='confirmed' OR (other.status='pending' AND other.expires_at>datetime('now'))) AND other.start_at<? AND other.end_at>?)"
         ).bind(status, start, end, status, eventId, leadId, leadId, end, start).run();
-        if (!result.meta?.changes) return json({ error: "Booking hold missing or conflicting" }, 409, headers);
+        if (!result.meta?.changes && status === "pending") {
+          const created = await env.DB.prepare(
+            "INSERT INTO booking_holds (lead_id,start_at,end_at,status,expires_at,calendar_event_id,created_at) SELECT ?,?,?, 'pending', datetime('now','+24 hours'), NULLIF(?,''), datetime('now') WHERE EXISTS (SELECT 1 FROM leads WHERE id=?) AND NOT EXISTS (SELECT 1 FROM booking_holds WHERE (status='confirmed' OR (status='pending' AND expires_at>datetime('now'))) AND start_at<? AND end_at>?)"
+          ).bind(leadId, start, end, eventId, leadId, end, start).run();
+          if (!created.meta?.changes) return json({ error: "Booking hold missing or conflicting" }, 409, headers);
+        } else if (!result.meta?.changes) {
+          return json({ error: "Booking hold missing or conflicting" }, 409, headers);
+        }
         return json({ ok: true }, 200, headers);
       } catch (error) {
         console.error("Booking sync error", error?.message);
