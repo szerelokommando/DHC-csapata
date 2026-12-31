@@ -173,6 +173,7 @@ function propose(data) {
   const duration = Number(data.duration);
   if (!Number.isFinite(duration) || duration < 6 || duration > 10) throw new Error("A vállalható időtartam 6–10 óra lehet.");
   const start = Utilities.parseDate(data.date + " " + data.time, TZ, "yyyy-MM-dd HH:mm");
+  if (start <= new Date()) throw new Error("Csak jövőbeli időpont ajánlható fel.");
   const end = new Date(start.getTime() + duration * 3600000);
   const previousEventId = order.tentativeEventId || "";
   const proposedEvent = createBlockingEvent(order, start, end, "FELTÉTELES AJÁNLAT | " + order.name + " | DHC", previousEventId);
@@ -225,6 +226,7 @@ function acceptOffer(order, token) {
   }
   const start = Utilities.parseDate(order.proposal.date + " " + order.proposal.time, TZ, "yyyy-MM-dd HH:mm");
   const end = new Date(start.getTime() + order.proposal.duration * 3600000);
+  if (start <= new Date()) return page("Ez az időpont már elmúlt.", "<p>Kérjük, vegye fel a kapcsolatot a DHC csapatával új időpont egyeztetéséhez.</p>");
   const cal = CalendarApp.getCalendarById(CALENDAR_ID);
   if (!cal) return page("A DHC naptár nem érhető el. Kérjük, vegye fel velünk a kapcsolatot.");
   let event;
