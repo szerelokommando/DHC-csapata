@@ -82,7 +82,7 @@ export default {
     if (req.method === "GET" && url.pathname === "/api/availability") {
       const start = url.searchParams.get("start") || "";
       const end = url.searchParams.get("end") || start;
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(start) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(end) || end < start) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || end < start) {
         return json({ error: "Érvénytelen dátumtartomány." }, 400, headers);
       }
       if (!env.DB || !env.GOOGLE_AUTOMATION_URL || !env.GOOGLE_AUTOMATION_SECRET) {
@@ -211,8 +211,8 @@ export default {
       const bookingStart = String(body.bookingStart || "");
       const bookingEnd = String(body.bookingEnd || "");
       const hasBooking = Boolean(bookingStart || bookingEnd);
-      if (hasBooking && (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(bookingStart) ||
-          !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(bookingEnd) ||
+      if (hasBooking && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(bookingStart) ||
+          !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(bookingEnd) ||
           Date.parse(bookingEnd) <= Date.parse(bookingStart) ||
           Date.parse(bookingEnd) - Date.parse(bookingStart) < 6*3600000 ||
           Date.parse(bookingEnd) - Date.parse(bookingStart) > 10*3600000)) {
