@@ -73,7 +73,7 @@ function createPending(data) {
     status: "new", createdAt: new Date().toISOString()
   };
   PROP.setProperty(key, JSON.stringify(order));
-  // Az ügyfél által kért időpontot előzetes, zöld, szabad (nem foglaló) naptárjelölésként rögzítjük.
+  // Az ügyfél által kért időpontot 24 órás, zöld, foglaltságot blokkoló függőben lévő eseményként rögzítjük.
   try {
     const tentative = createTentativeCalendarEvent(order);
     if (tentative) {
