@@ -224,6 +224,7 @@ export default {
         return json({ error: "Az automatikus visszaigazoláshoz érvényes e-mail-cím szükséges." }, 400, headers);
       }
 
+      let leadId = null;
       try {
         if (hasBooking) {
           if (!env.GOOGLE_AUTOMATION_URL || !env.GOOGLE_AUTOMATION_SECRET) {
@@ -245,8 +246,9 @@ export default {
         const inserted = await env.DB.prepare(
           "INSERT INTO leads (created_at,name,phone,email,summary,transcript,consent) VALUES (datetime('now'),?,?,?,?,?,1)"
         ).bind(name, phone, email, summary, transcript).run();
-        const leadId = inserted.meta?.last_row_id || null;
-        if (hasBooking && leadId) {
+        leadId = inserted.meta?.last_row_id || null;
+        if (!leadId) throw new Error("D1 did not return the new lead ID.");
+        if (hasBooking) {
           const hold = await env.DB.prepare(
             "INSERT INTO booking_holds (lead_id,start_at,end_at,status,expires_at,created_at) SELECT ?,?,?, 'pending', datetime('now','+24 hours'), datetime('now') WHERE NOT EXISTS (SELECT 1 FROM booking_holds WHERE status IN ('pending','confirmed') AND (status='confirmed' OR expires_at > datetime('now')) AND start_at < ? AND end_at > ?)"
           ).bind(leadId, bookingStart, bookingEnd, bookingEnd, bookingStart).run();
@@ -266,7 +268,7 @@ export default {
                 action: "createPending",
                 secret: env.GOOGLE_AUTOMATION_SECRET,
                 leadId: String(leadId),
-                name, phone, email, summary
+                name, phone, email, summary, bookingStart, bookingEnd
               }),
               redirect: "follow",
               signal: AbortSignal.timeout(15000)
@@ -282,8 +284,21 @@ export default {
             console.error("Google automation error", automationError?.message);
           }
         }
+        if (hasBooking && (!calendarQueued)) {
+          await env.DB.prepare("DELETE FROM booking_holds WHERE lead_id=?").bind(leadId).run();
+          await env.DB.prepare("DELETE FROM leads WHERE id=?").bind(leadId).run();
+          return json({ error: "A kiválasztott időpontot nem sikerült biztonságosan zárolni. Kérjük, próbálja újra." }, 502, headers);
+        }
         return json({ ok: true, calendarQueued }, 200, headers);
       } catch (error) {
+        if (leadId) {
+          try {
+            await env.DB.prepare("DELETE FROM booking_holds WHERE lead_id=?").bind(leadId).run();
+            await env.DB.prepare("DELETE FROM leads WHERE id=?").bind(leadId).run();
+          } catch (cleanupError) {
+            console.error("Lead/hold cleanup error", cleanupError?.message);
+          }
+        }
         console.error("D1 lead insert error", error?.message);
         return json({ error: "Az ajánlatkérés mentése nem sikerült." }, 500, headers);
       }
