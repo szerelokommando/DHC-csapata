@@ -300,6 +300,10 @@ function setupExpiryTrigger() {
 }
 
 function expireOldPendingOrders() {
+  return withScriptLock(() => expireOldPendingOrdersUnlocked());
+}
+
+function expireOldPendingOrdersUnlocked() {
   const all = PROP.getProperties();
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
   Object.keys(all).filter(k => k.indexOf("DHC_ORDER_") === 0).forEach(key => {
