@@ -40,7 +40,7 @@ function doGet(e) {
     try {
       expireOldPendingOrders();
       const start = String(p.start || ""), end = String(p.end || start);
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(start) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(end) || end < start) return output({ok:false,error:"invalid_range"});
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || end < start) return output({ok:false,error:"invalid_range"});
       const from = Utilities.parseDate(start + " 00:00", TZ, "yyyy-MM-dd HH:mm");
       const to = new Date(Utilities.parseDate(end + " 00:00", TZ, "yyyy-MM-dd HH:mm").getTime() + 86400000);
       const cal = CalendarApp.getCalendarById(CALENDAR_ID);
