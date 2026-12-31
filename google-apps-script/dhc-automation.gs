@@ -19,6 +19,7 @@ function doPost(e) {
     }
     let result;
     if (data.action === "createPending") result = createPending(data);
+    else if (data.action === "availability") result = getBusyIntervals(data.start, data.end);
     else if (data.action === "propose") result = propose(data);
     else if (data.action === "customerChange") result = customerChange(data);
     else result = { ok: false, error: "unknown_action" };
@@ -206,6 +207,19 @@ function customerChange(data) {
     order.name + " másik időpontot szeretne.\nKérés: " + order.customerRequest + "\nMegjegyzés: " + order.customerNote +
     "\n\nAjánlatkérés:\n" + order.summary, { name:"DHC weboldal", replyTo:ADMIN_EMAIL });
   return {ok:true};
+}
+
+function getBusyIntervals(startValue, endValue) {
+  const start = String(startValue || ""), end = String(endValue || start);
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(start) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(end) || end < start) return {ok:false,error:"invalid_range"};
+  expireOldPendingOrders();
+  const from = Utilities.parseDate(start + " 00:00", TZ, "yyyy-MM-dd HH:mm");
+  const to = new Date(Utilities.parseDate(end + " 00:00", TZ, "yyyy-MM-dd HH:mm").getTime() + 86400000);
+  const cal = CalendarApp.getCalendarById(CALENDAR_ID);
+  if (!cal) throw new Error("DHC naptár nem érhető el.");
+  const busy = cal.getEvents(from, to).filter(ev => ev.getTransparency() !== CalendarApp.EventTransparency.TRANSPARENT)
+    .map(ev => ({start:ev.getStartTime().toISOString(),end:ev.getEndTime().toISOString()}));
+  return {ok:true,busy};
 }
 
 function expireOldPendingOrders() {
