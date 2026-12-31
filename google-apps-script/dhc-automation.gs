@@ -300,7 +300,10 @@ function setupExpiryTrigger() {
 }
 
 function expireOldPendingOrders() {
-  return withScriptLock(() => expireOldPendingOrdersUnlocked());
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;
+  try { expireOldPendingOrdersUnlocked(); }
+  finally { lock.releaseLock(); }
 }
 
 function expireOldPendingOrdersUnlocked() {
@@ -317,6 +320,7 @@ function expireOldPendingOrdersUnlocked() {
 
 function expireOrder(order) {
   const cal = CalendarApp.getCalendarById(CALENDAR_ID);
+  if (order.tentativeEventId && !cal) throw new Error("A DHC naptár nem érhető el, a függő foglalás nem szabadítható fel biztonságosan.");
   if (order.tentativeEventId && cal) {
     const event = cal.getEventById(order.tentativeEventId);
     if (event) event.deleteEvent();
