@@ -364,7 +364,9 @@ function expireOldPendingOrdersUnlocked() {
   });
 }
 
-function expireOrder(order) {\n  // Előbb a D1 holdot szabadítjuk fel; naptárhiba esetén a foglaltság nem vész el.\n  syncBookingToWorker(order, "expired", "", "", "");
+function expireOrder(order) {
+  // Előbb a D1 holdot szabadítjuk fel; naptárhiba esetén a foglaltság nem vész el.
+  syncBookingToWorker(order, "expired", "", "", "");
   const cal = CalendarApp.getCalendarById(CALENDAR_ID);
   if (order.tentativeEventId && !cal) throw new Error("A DHC naptár nem érhető el, a függő foglalás nem szabadítható fel biztonságosan.");
   if (order.tentativeEventId && cal) {
