@@ -215,6 +215,7 @@ export default {
       if (hasBooking && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(bookingStart) ||
           !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(bookingEnd) ||
           Date.parse(bookingEnd) <= Date.parse(bookingStart) ||
+          Date.parse(bookingStart) <= Date.now() ||
           Date.parse(bookingEnd) - Date.parse(bookingStart) < 6*3600000 ||
           Date.parse(bookingEnd) - Date.parse(bookingStart) > 10*3600000)) {
         return json({ error: "Érvénytelen foglalási idősáv. 6–10 órás időtartam választható." }, 400, headers);
