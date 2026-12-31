@@ -11,7 +11,7 @@ const CALENDAR_ID = PROP.getProperty("DHC_CALENDAR_ID") || "dhcdhc62@gmail.com";
 const TZ = "Europe/Budapest";
 
 // A Cloudflare Worker D1 foglalási rekordjának biztonságos szinkronizálása.
-// Script Properties: DHC_WORKER_SYNC_URL = https://dhc-ai-api.<account>.workers.dev/api/booking-sync
+// Script Properties: DHC_WORKER_SYNC_URL = https://dhc-ai-api.david-varadi7146.workers.dev/api/booking-sync
 function syncBookingToWorker(order, status, start, end, eventId) {
   const endpoint = PROP.getProperty("DHC_WORKER_SYNC_URL");
   const secret = PROP.getProperty("DHC_AUTOMATION_SECRET");
