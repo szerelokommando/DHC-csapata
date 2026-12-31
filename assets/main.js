@@ -48,6 +48,7 @@
     consent={necessary:true,analytics:!!analytics,updatedAt:new Date().toISOString(),version:1};
     try{localStorage.setItem(CONSENT_KEY,JSON.stringify(consent));}catch(_){}
     if(analytics)loadAnalytics();
+    else if(analyticsLoaded&&typeof window.gtag==="function")window.gtag("consent","update",{analytics_storage:"denied"});
     closeBanner();
   }
 
