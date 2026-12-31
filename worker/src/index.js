@@ -76,7 +76,7 @@ export default {
         databaseConfigured: Boolean(env.DB)
       }, 200, headers);
     }
-    if (headers["Access-Control-Allow-Origin"] === "null" && req.headers.get("Origin")) {
+    if (headers["Access-Control-Allow-Origin"] === "null" && !(req.method === "POST" && url.pathname === "/api/booking-sync")) {
       return json({ error: "Origin not allowed" }, 403, headers);
     }
     if (req.method === "GET" && url.pathname === "/api/availability") {
@@ -109,7 +109,7 @@ export default {
       }
     }
     if (req.method !== "POST") return json({ error: "Not found" }, 404, headers);
-    if (headers["Access-Control-Allow-Origin"] === "null" && req.headers.get("Origin")) {
+    if (headers["Access-Control-Allow-Origin"] === "null" && !(req.method === "POST" && url.pathname === "/api/booking-sync")) {
       return json({ error: "Origin not allowed" }, 403, headers);
     }
 
