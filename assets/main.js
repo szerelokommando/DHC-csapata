@@ -87,6 +87,8 @@
     else if(href.toLowerCase().includes("ajanlatkeres"))sendEvent("dhc_quote_click",{link_url:link.href});
   });
 
+  window.addEventListener("dhc:lead-submitted",event=>sendEvent("generate_lead",{form_name:"quote_request",calendar_queued:!!(event.detail&&event.detail.calendarQueued)}));
+
   if(location.pathname.toLowerCase().includes("ajanlatkeres")){
     sendEvent("dhc_quote_form_view",{page_path:location.pathname});
     let started=false;
