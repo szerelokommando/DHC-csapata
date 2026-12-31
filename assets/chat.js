@@ -48,8 +48,11 @@ if(busy.some(b=>Date.parse(b.start)<end.getTime()&&Date.parse(b.end)>start.getTi
 slots.push({time:String(Math.floor(mins/60)).padStart(2,"0")+":"+String(mins%60).padStart(2,"0"),start:start.toISOString(),end:end.toISOString()});
 }
 state.availableSlots=slots;
-if(!slots.length){target.textContent="Erre a napra nincs elérhető, a választott időtartamnak megfelelő kezdés. Válasszon másik dátumot vagy rövidebb munkaidőt.";return;}
-target.innerHTML='<label class="wizard-field">Szabad kezdési időpont<select name="startTime"><option value="">Válasszon szabad időpontot</option>'+slots.map(s=>'<option value="'+s.time+'" '+(state.startTime===s.time?'selected':'')+'>'+s.time+'</option>').join("")+'</select></label>';
+const uniqueBusy=[...new Map(busy.map(b=>[b.start+"|"+b.end,b])).values()];
+const busyText=uniqueBusy.map(b=>new Date(b.start).toLocaleTimeString("hu-HU",{hour:"2-digit",minute:"2-digit"})+"–"+new Date(b.end).toLocaleTimeString("hu-HU",{hour:"2-digit",minute:"2-digit"})).join(", ");
+const busyInfo='<p class="step-help"><b>Foglalt időszakok:</b> '+(busyText||"nincs naptárban rögzített foglaltság")+'</p>';
+if(!slots.length){target.innerHTML=busyInfo+'<p>Erre a napra nincs elérhető, a választott időtartamnak megfelelő kezdés. Válasszon másik dátumot vagy rövidebb munkaidőt.</p>';return;}
+target.innerHTML=busyInfo+'<label class="wizard-field">Szabad kezdési időpont<select name="startTime"><option value="">Válasszon szabad időpontot</option>'+slots.map(s=>'<option value="'+s.time+'" '+(state.startTime===s.time?'selected':'')+'>'+s.time+'</option>').join("")+'</select></label>';
 const select=target.querySelector("select");select.addEventListener("change",()=>{state.startTime=select.value;const chosen=slots.find(s=>s.time===state.startTime);state.bookingStart=chosen?.start||"";state.bookingEnd=chosen?.end||"";});
 }catch(e){target.textContent="A naptár most nem érhető el: "+e.message;}
 }
