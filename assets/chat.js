@@ -2,7 +2,7 @@
 const $=s=>document.querySelector(s);
 const root=$("#wizard-content"),next=$("#next-btn"),back=$("#back-btn"),label=$("#step-label"),bar=$("#progress-bar"),status=$("#wizard-status");
 if(!root||!next)return;
-const state={place:"",kind:"",area:"",glass:"",condition:"",location:"",when:"",workDate:"",startTime:"",duration:"6",frequency:"",extras:[],contact:"",name:"",phone:"",email:"",consent:false,bookingStart:"",bookingEnd:"",availableSlots:[]};
+const state={place:"",kind:"",area:"",glass:"",condition:"",location:"",when:"",workDate:"",startTime:"",duration:"6",frequency:"",extras:[],contact:"",name:"",phone:"",email:"",consent:false};
 let step=0;
 const placeOptions=[["Lakás","Lakás"],["Családi ház","Családi ház"],["Iroda","Iroda"],["Üzlet / üzlethelyiség","Üzlet / üzlethelyiség"],["Étterem / konyha","Étterem / konyha"],["Társasház","Társasház"],["Építkezés / felújítás","Építkezés / felújítás"],["Egyéb helyszín","Egyéb helyszín"]];
 const kinds=[["Alaptakarítás",700],["Nagytakarítás",1300],["Költözés utáni takarítás",1500],["Felújítás utáni takarítás",2000],["Prémium takarítás",2500],["Extrém takarítás",2800],["Extrém takarítás fertőtlenítéssel",3500],["Kizárólag ablaktisztítás",1200]];
