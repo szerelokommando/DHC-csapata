@@ -136,7 +136,8 @@ function createTentativeCalendarEvent(order) {
     event.setTransparency(CalendarApp.EventTransparency.OPAQUE);
     return event;
   }
-  const day = dateMatch ? Utilities.parseDate(dateMatch[1]+" 12:00", TZ, "yyyy-MM-dd HH:mm") : new Date();
+  const today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
+  const day = dateMatch ? Utilities.parseDate(dateMatch[1]+" 12:00", TZ, "yyyy-MM-dd HH:mm") : Utilities.parseDate(today+" 12:00", TZ, "yyyy-MM-dd HH:mm");
   const event = cal.createAllDayEvent(title, day, { location:extractLocation(order.summary), description:description+(dateMatch?"\n\nAz ügyfél napot jelölt, pontos kezdési időt nem adott meg.":"\n\nAz ügyfél nem adott meg konkrét dátumot. Ez adminisztrációs emlékeztető, nem vállalt időpont.") });
   event.setColor(CalendarApp.EventColor.RED);
   event.setTransparency(CalendarApp.EventTransparency.OPAQUE);
