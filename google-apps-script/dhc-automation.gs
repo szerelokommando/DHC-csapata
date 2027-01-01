@@ -49,6 +49,7 @@ function doPost(e) {
     if (data.action === "createPending") result = withScriptLock(() => createPending(data));
     else if (data.action === "availability") result = getBusyIntervals(data.start, data.end);
     else if (data.action === "propose") result = withScriptLock(() => propose(data));
+    else if (data.action === "adminAccept") return withScriptLock(() => adminAccept(data));
     else if (data.action === "accept") return withScriptLock(() => acceptOfferById(data.id, data.token));
     else if (data.action === "customerChange") result = customerChange(data);
     else result = { ok: false, error: "unknown_action" };
@@ -96,71 +97,51 @@ function createPending(data) {
   if (!id) throw new Error("Hiányzó ajánlatkérés-azonosító.");
   const key = "DHC_ORDER_" + id;
   const existing = PROP.getProperty(key);
-  if (existing) {
-    const saved = JSON.parse(existing);
-    return { ok: true, duplicate: true, tentativeEventId: saved.tentativeEventId || "" };
-  }
-  const order = {
-    id, token: Utilities.getUuid() + Utilities.getUuid(),
-    name: String(data.name || ""), phone: String(data.phone || ""),
-    email: String(data.email || ""), summary: String(data.summary || ""),
-    bookingStart: String(data.bookingStart || ""), bookingEnd: String(data.bookingEnd || ""),
-    status: "new", createdAt: new Date().toISOString()
-  };
+  if (existing) { const saved = JSON.parse(existing); return { ok:true, duplicate:true, tentativeEventId:saved.tentativeEventId || "" }; }
+  const order = { id, token:Utilities.getUuid()+Utilities.getUuid(), name:String(data.name||""), phone:String(data.phone||""), email:String(data.email||""), summary:String(data.summary||""), status:"new", createdAt:new Date().toISOString() };
   PROP.setProperty(key, JSON.stringify(order));
-  // A kiválasztott idősávot azonnal, 24 órás függő foglalásként blokkoljuk.
   try {
     const tentative = createTentativeCalendarEvent(order);
-    if (order.bookingStart && !tentative) throw new Error("A kért időponthoz nem jött létre naptárbejegyzés.");
-    if (tentative) {
-      order.tentativeEventId = tentative.getId();
-      PROP.setProperty(key, JSON.stringify(order));
-    }
+    if (!tentative) throw new Error("A függő naptáresemény nem jött létre.");
+    order.tentativeEventId = tentative.getId();
+    PROP.setProperty(key, JSON.stringify(order));
   } catch (calendarError) {
-    PROP.deleteProperty(key);
-    console.error("Feltételes naptárbejegyzés nem jött létre: " + calendarError);
-    throw calendarError;
+    PROP.deleteProperty(key); console.error("Függő naptáresemény nem jött létre: " + calendarError); throw calendarError;
   }
   const adminUrl = ScriptApp.getService().getUrl() + "?mode=admin&id=" + encodeURIComponent(id) + "&token=" + encodeURIComponent(order.token);
-  const asap = /Időzítés:\s*Amint lehetséges/i.test(order.summary);
-  let adminNotified = false, customerAcknowledged = false;
+  let adminNotified = false;
   try {
-    GmailApp.sendEmail(ADMIN_EMAIL,
-      asap ? "DHC | Azonnali időpont-egyeztetés szükséges" : "DHC | Új ajánlatkérés érkezett",
-      "Új ajánlatkérés érkezett.\n\n" + order.summary +
-      (asap ? "\n\nAz ügyfél a lehető leghamarabb kéri a munkát. A link megnyitásával töltsd ki az időpont-ajánló kérdőívet:" : "\n\nAz időpont egyeztetéséhez nyisd meg az adatlapot:") +
-      "\n" + adminUrl,
-      { name: "DHC weboldal", replyTo: ADMIN_EMAIL });
+    GmailApp.sendEmail(ADMIN_EMAIL, "DHC | Új munka, visszaigazolásra vár",
+      "Új ajánlatkérés érkezett. A piros naptáreseményben is megtalálod az adatlap linkjét.\n\n" + order.summary + "\n\nJóváhagyás és időpontadás: " + adminUrl,
+      { name:"DHC weboldal", replyTo:ADMIN_EMAIL });
     adminNotified = true;
-  } catch (mailError) {
-    console.error("DHC admin értesítő e-mail nem ment ki: " + mailError);
-  }
-  try {
-    GmailApp.sendEmail(order.email, "Megkaptuk a DHC ajánlatkérését",
-      "Kedves " + order.name + "!\n\nKöszönjük megkeresését, ajánlatkérése megérkezett a DHC csapatához. Hamarosan felvesszük Önnel a kapcsolatot, és egyeztetjük a vállalható időpontot.\n\nDHC Dirty House Cleaning\n+36 70 857 6483",
-      { name: "DHC Dirty House Cleaning", replyTo: ADMIN_EMAIL });
-    customerAcknowledged = true;
-  } catch (mailError) {
-    console.error("DHC ügyfél-visszaigazoló e-mail nem ment ki: " + mailError);
-  }
-  return { ok: true, pending: true, adminNotified, customerAcknowledged, tentativeEventId: order.tentativeEventId || "" };
+  } catch (mailError) { console.error("DHC admin értesítő e-mail nem ment ki: " + mailError); }
+  return { ok:true, pending:true, adminNotified, tentativeEventId:order.tentativeEventId || "" };
 }
 
 function createTentativeCalendarEvent(order) {
-  let start, end;
-  if (order.bookingStart && order.bookingEnd) {
-    start = new Date(order.bookingStart);
-    end = new Date(order.bookingEnd);
-    if (!isFinite(start.getTime()) || !isFinite(end.getTime()) || end <= start) throw new Error("Érvénytelen foglalási idősáv.");
-  } else {
-    const dateMatch = String(order.summary || "").match(/Preferált dátum:\s*(\d{4}-\d{2}-\d{2})/i);
-    const timeMatch = String(order.summary || "").match(/Kezdés:\s*(\d{2}:\d{2})/i);
-    if (!dateMatch || !timeMatch) return null;
-    const duration = getRequestedDuration(order.summary);
-    start = Utilities.parseDate(dateMatch[1] + " " + timeMatch[1], TZ, "yyyy-MM-dd HH:mm");
-    end = new Date(start.getTime() + duration * 3600000);
+  const cal = CalendarApp.getCalendarById(CALENDAR_ID);
+  if (!cal) throw new Error("DHC naptár nem érhető el: " + CALENDAR_ID);
+  const dateMatch = String(order.summary||"").match(/Preferált dátum:\s*(\d{4}-\d{2}-\d{2})/i);
+  const timeMatch = String(order.summary||"").match(/Kezdés:\s*(\d{2}:\d{2})/i);
+  const duration = Math.max(6, Math.min(10, getRequestedDuration(order.summary)));
+  const adminUrl = ScriptApp.getService().getUrl() + "?mode=admin&id=" + encodeURIComponent(order.id) + "&token=" + encodeURIComponent(order.token);
+  const title = "VISSZAIGAZOLÁSRA VÁR | " + order.name + " | DHC";
+  const description = "DHC AJÁNLATKÉRÉS – VISSZAIGAZOLÁSRA VÁR\n\n" + order.summary + "\n\nAdminisztráció: " + adminUrl;
+  if (dateMatch && timeMatch) {
+    const start = Utilities.parseDate(dateMatch[1]+" "+timeMatch[1], TZ, "yyyy-MM-dd HH:mm");
+    const end = new Date(start.getTime()+duration*3600000);
+    const event = cal.createEvent(title, start, end, { location:extractLocation(order.summary), description:description });
+    event.setColor(CalendarApp.EventColor.RED);
+    event.setTransparency(CalendarApp.EventTransparency.OPAQUE);
+    return event;
   }
-  return createBlockingEvent(order, start, end, "FELTÉTELES | " + order.name + " | DHC takarítás", "");
+  const today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
+  const day = dateMatch ? Utilities.parseDate(dateMatch[1]+" 12:00", TZ, "yyyy-MM-dd HH:mm") : Utilities.parseDate(today+" 12:00", TZ, "yyyy-MM-dd HH:mm");
+  const event = cal.createAllDayEvent(title, day, { location:extractLocation(order.summary), description:description+(dateMatch?"\n\nAz ügyfél napot jelölt, pontos kezdési időt nem adott meg.":"\n\nAz ügyfél nem adott meg konkrét dátumot. Ez adminisztrációs emlékeztető, nem vállalt időpont.") });
+  event.setColor(CalendarApp.EventColor.RED);
+  event.setTransparency(CalendarApp.EventTransparency.OPAQUE);
+  return event;
 }
 
 function createBlockingEvent(order, start, end, title, excludeEventId) {
@@ -170,67 +151,98 @@ function createBlockingEvent(order, start, end, title, excludeEventId) {
     ev.getId() !== excludeEventId && ev.getTransparency() !== CalendarApp.EventTransparency.TRANSPARENT
   );
   if (conflict) throw new Error("A kiválasztott időpontot időközben más foglalás érinti.");
+  const adminUrl = ScriptApp.getService().getUrl() + "?mode=admin&id=" + encodeURIComponent(order.id) + "&token=" + encodeURIComponent(order.token);
   const event = cal.createEvent(title, start, end, {
     location: extractLocation(order.summary),
-    description: "DHC foglalási zárolás. Az időpont csak az ügyfél elfogadása után végleges.\n\n" + order.summary
+    description: "DHC AJÁNLATKÉRÉS – VISSZAIGAZOLÁSRA VÁR\n\n" + order.summary + "\n\nAdminisztráció: " + adminUrl
   });
-  event.setColor(CalendarApp.EventColor.GREEN);
+  event.setColor(CalendarApp.EventColor.RED);
   event.setTransparency(CalendarApp.EventTransparency.OPAQUE);
   return event;
 }
 
 function adminPage(order, token) {
   const url = ScriptApp.getService().getUrl();
-  const body = '<h2>Új DHC ajánlatkérés</h2><p><b>' + esc(order.name) + '</b> · ' + esc(order.phone) + ' · ' + esc(order.email) + '</p><pre>' + esc(order.summary) + '</pre>' +
-    '<form method="post" action="' + url + '">' +
-    '<input type="hidden" name="payload" value="' + escAttr(JSON.stringify({action:"propose",id:order.id,token:token})) + '">' +
-    '<label>Legkorábbi vállalható dátum<input name="date" type="date" required></label>' +
-    '<label>Kezdés időpontja<input name="time" type="time" required></label>' +
-    '<label>Várható időtartam (óra)<input name="duration" type="number" min="6" max="10" value="' + escAttr(String(Math.max(6, Math.min(10, getRequestedDuration(order.summary))))) + '" required></label>' +
-    '<label>Másik lehetséges időpont (nem kötelező)<input name="alternative" type="text" placeholder="Pl. péntek délelőtt"></label>' +
-    '<label>Megjegyzés az ügyfélnek<textarea name="note" rows="4"></textarea></label>' +
-    '<button type="submit">Időpontajánlat elküldése</button></form>';
+  const acceptPayload = escAttr(JSON.stringify({action:"adminAccept",id:order.id,token:token}));
+  const proposePayload = escAttr(JSON.stringify({action:"propose",id:order.id,token:token}));
+  const current = order.proposal ? "<p><b>Jelenlegi ajánlott időpont:</b><br>" + esc(formatProposal(order.proposal)) + "</p>" : "";
+  const body = '<h2>Új DHC ajánlatkérés</h2><p><b>' + esc(order.name) + '</b> · ' + esc(order.phone) + ' · ' + esc(order.email) + '</p><pre>' + esc(order.summary) + '</pre>' + current +
+    '<form method="post" action="' + url + '"><input type="hidden" name="payload" value="' + acceptPayload + '"><button type="submit">Munka elfogadása és visszaigazolása</button></form>' +
+    '<hr><h3>Új időpontot ajánlok</h3><form method="post" action="' + url + '"><input type="hidden" name="payload" value="' + proposePayload + '">' +
+    '<label>Új dátum<input name="date" type="date" required></label><label>Kezdés<input name="time" type="time" required></label>' +
+    '<label>Várható időtartam (óra)<input name="duration" type="number" min="6" max="10" value="' + escAttr(String(Math.max(6,Math.min(10,getRequestedDuration(order.summary))))) + '" required></label>' +
+    '<label>Megjegyzés az ügyfélnek<textarea name="note" rows="4"></textarea></label><button type="submit">Új időpont elküldése e-mailben</button></form>';
   return page("DHC időpont-egyeztetés", body);
 }
 
 function propose(data) {
-  const order = getOrder(data.id, data.token);
+  const order = getOrder(data.id,data.token);
   if (!order) throw new Error("Érvénytelen hivatkozás.");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(data.date || "") || !/^\d{2}:\d{2}$/.test(data.time || "")) throw new Error("Adj meg érvényes dátumot és időpontot.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data.date||"") || !/^\d{2}:\d{2}$/.test(data.time||"")) throw new Error("Adj meg érvényes dátumot és időpontot.");
   const duration = Number(data.duration);
-  if (!Number.isFinite(duration) || duration < 6 || duration > 10) throw new Error("A vállalható időtartam 6–10 óra lehet.");
-  const start = Utilities.parseDate(data.date + " " + data.time, TZ, "yyyy-MM-dd HH:mm");
-  if (start <= new Date()) throw new Error("Csak jövőbeli időpont ajánlható fel.");
-  const end = new Date(start.getTime() + duration * 3600000);
-  const previousEventId = order.tentativeEventId || "";
-  const proposedEvent = createBlockingEvent(order, start, end, "FELTÉTELES AJÁNLAT | " + order.name + " | DHC", previousEventId);
-  try {
-    syncBookingToWorker(order, "pending", start, end, proposedEvent.getId());
-  } catch (syncError) {
-    try { proposedEvent.deleteEvent(); } catch (cleanupError) { console.error("Új ajánlati esemény visszavonása nem sikerült: " + cleanupError); }
-    throw syncError;
-  }
+  if (!Number.isFinite(duration)||duration<6||duration>10) throw new Error("A vállalható időtartam 6–10 óra lehet.");
+  const start = Utilities.parseDate(data.date+" "+data.time,TZ,"yyyy-MM-dd HH:mm");
+  if (start<=new Date()) throw new Error("Csak jövőbeli időpont ajánlható fel.");
+  const end = new Date(start.getTime()+duration*3600000);
+  const previousEventId = order.tentativeEventId||"";
+  const proposedEvent = createBlockingEvent(order,start,end,"VISSZAIGAZOLÁSRA VÁR | "+order.name+" | DHC",previousEventId);
   order.tentativeEventId = proposedEvent.getId();
-  order.proposal = { date:data.date, time:data.time, duration, alternative:String(data.alternative || ""), note:String(data.note || "") };
+  order.proposal = {date:data.date,time:data.time,duration,note:String(data.note||"")};
   order.status = "offered";
-  PROP.setProperty("DHC_ORDER_" + order.id, JSON.stringify(order));
-  if (previousEventId && previousEventId !== order.tentativeEventId) {
+  PROP.setProperty("DHC_ORDER_"+order.id,JSON.stringify(order));
+  if (previousEventId && previousEventId!==order.tentativeEventId) {
+    try { const cal=CalendarApp.getCalendarById(CALENDAR_ID); const previous=cal&&cal.getEventById(previousEventId); if(previous)previous.deleteEvent(); }
+    catch(cleanupError){console.error("Korábbi függő esemény törlése nem sikerült: "+cleanupError);}
+  }
+  GmailApp.sendEmail(order.email,"DHC | Új időpontjavaslat",
+    "Kedves "+order.name+"!\n\nA DHC az alábbi új időpontot ajánlja fel az Ön takarításához:\n"+formatProposal(order.proposal)+
+    "\n\nKérjük, válaszoljon erre az e-mailre vagy hívjon minket az időpont egyeztetéséhez.\n\nDHC Dirty House Cleaning\n+36 70 857 6483",
+    {name:"DHC Dirty House Cleaning",replyTo:ADMIN_EMAIL});
+  return {ok:true};
+}
+
+function adminAccept(data) {
+  const order = getOrder(data.id,data.token);
+  if (!order) return page("Érvénytelen vagy lejárt hivatkozás.","");
+  const cal = CalendarApp.getCalendarById(CALENDAR_ID);
+  if (!cal) throw new Error("A DHC naptár nem érhető el.");
+  const eventId = order.calendarEventId || order.tentativeEventId;
+  const event = eventId ? cal.getEventById(eventId) : null;
+  if (!event) throw new Error("A függő naptáresemény nem található.");
+  if (order.status !== "confirmed") {
+    if (event.isAllDayEvent()) return page("Még nincs pontos időpont.","<p>Először adj meg egy dátumot és kezdést az „Új időpontot ajánlok” résznél.</p>");
+    if (event.getStartTime() <= new Date()) return page("Ez az időpont már elmúlt.","<p>Adj meg egy jövőbeli időpontot az ajánlatkérő adatlapján.</p>");
+    const conflict = cal.getEvents(event.getStartTime(),event.getEndTime()).some(other =>
+      other.getId() !== event.getId() && other.getTransparency() !== CalendarApp.EventTransparency.TRANSPARENT
+    );
+    if (conflict) return page("Az időpont ütközik egy másik naptáreseménnyel.","<p>Adj meg egy másik időpontot az ajánlatkérő adatlapján.</p>");
+    event.setTitle("DHC | VISSZAIGAZOLT | " + order.name);
+    event.setColor(CalendarApp.EventColor.GREEN);
+    const adminUrl = ScriptApp.getService().getUrl() + "?mode=admin&id=" + encodeURIComponent(order.id) + "&token=" + encodeURIComponent(order.token);
+    event.setDescription("DHC – VISSZAIGAZOLT MUNKA\n\n" + order.summary +
+      (order.proposal ? "\n\nVégleges időpont:\n" + formatProposal(order.proposal) : "") + "\n\nAdminisztráció: " + adminUrl);
+    order.status = "confirmed";
+    order.confirmedAt = new Date().toISOString();
+    order.calendarEventId = event.getId();
+    PROP.setProperty("DHC_ORDER_" + order.id, JSON.stringify(order));
+  }
+  if (!order.confirmationEmailSent) {
     try {
-      const cal = CalendarApp.getCalendarById(CALENDAR_ID);
-      const previous = cal && cal.getEventById(previousEventId);
-      if (previous) previous.deleteEvent();
-    } catch (cleanupError) {
-      console.error("Korábbi feltételes naptárjelölés törlése nem sikerült: " + cleanupError);
+      GmailApp.sendEmail(order.email,"DHC | Munkája visszaigazolva",
+        "Kedves " + order.name + "!\n\nÖrömmel visszaigazoljuk a takarítás időpontját:\n" +
+        "Dátum: " + Utilities.formatDate(event.getStartTime(),TZ,"yyyy.MM.dd.") +
+        "\nKezdés: " + Utilities.formatDate(event.getStartTime(),TZ,"HH:mm") +
+        "\nVárható időtartam: " + Math.round((event.getEndTime().getTime()-event.getStartTime().getTime())/3600000) + " óra" +
+        "\n\nDHC Dirty House Cleaning\n+36 70 857 6483",
+        {name:"DHC Dirty House Cleaning",replyTo:ADMIN_EMAIL});
+      order.confirmationEmailSent = true;
+      PROP.setProperty("DHC_ORDER_" + order.id, JSON.stringify(order));
+    } catch (mailError) {
+      console.error("DHC ügyfél-visszaigazolás nem ment ki: " + mailError);
+      return page("A munka rögzítve, de az e-mail küldése sikertelen.","<p>A naptáresemény zöld. Nyisd meg újra ezt az adatlapot, és próbáld meg ismét az e-mail küldését.</p>");
     }
   }
-  const base = ScriptApp.getService().getUrl() + "?id=" + encodeURIComponent(order.id) + "&token=" + encodeURIComponent(order.token);
-  GmailApp.sendEmail(order.email, "DHC | Időpontajánlat az Ön takarításához",
-    "Kedves " + order.name + "!\n\nA DHC az alábbi időpontot tudja felajánlani:\n" +
-    formatProposal(order.proposal) + "\n\nElfogadás: " + base + "&mode=accept" +
-    "\nMásik időpont kérése: " + base + "&mode=change" +
-    "\n\nAz időpont csak az Ön jóváhagyása után válik véglegessé.\n\nDHC csapata",
-    { name:"DHC Dirty House Cleaning", replyTo:ADMIN_EMAIL });
-  return { ok:true };
+  return page("A munkát visszaigazoltad.","<p>A naptáresemény zöld, az ügyfélnek elküldtük a visszaigazolást.</p>");
 }
 
 function acceptConfirmationPage(order, token) {
@@ -353,15 +365,7 @@ function expireOldPendingOrders() {
 }
 
 function expireOldPendingOrdersUnlocked() {
-  const all = PROP.getProperties();
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  Object.keys(all).filter(k => k.indexOf("DHC_ORDER_") === 0).forEach(key => {
-    try {
-      const order = JSON.parse(all[key]);
-      if (["new", "offered"].indexOf(order.status) === -1 || !order.createdAt || Date.parse(order.createdAt) > cutoff) return;
-      expireOrder(order);
-    } catch (err) { console.error("Pending expiry failed: " + err); }
-  });
+  // A függő munkák nem járnak le automatikusan. Dávid minden beérkező munkáról maga dönt.
 }
 
 function expireOrder(order) {
@@ -407,7 +411,7 @@ function extractLocation(s) { const m=s.match(/Település:\s*([^\n]+)/i); retur
 function makeIcs(order, start, end) {
   const fmt=d=>Utilities.formatDate(d,"UTC","yyyyMMdd'T'HHmmss'Z'");
   const uid=Utilities.getUuid()+"@dhctakaritas.hu";
-  const clean=s=>String(s||"").replace(/\\/g,"\\\\").replace(/,/g,"\\,").replace(/;/g,"\\;").replace(/\r?\n/g,"\\n");
+  const clean=s=>String(s||"").replace(/\\/g,"\\\\").replace(/,/g,"\\,").replace(/;/g,"\\;").replace(/\r?\n/g,"\n");
   return "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//DHC//Idopont//HU\r\nBEGIN:VEVENT\r\nUID:"+uid+
     "\r\nDTSTAMP:"+fmt(new Date())+"\r\nDTSTART:"+fmt(start)+"\r\nDTEND:"+fmt(end)+
     "\r\nSUMMARY:"+clean("DHC takarítás")+
