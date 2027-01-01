@@ -130,7 +130,11 @@ function createTentativeCalendarEvent(order) {
   const description = "DHC AJÁNLATKÉRÉS – VISSZAIGAZOLÁSRA VÁR\n\n" + order.summary + "\n\nAdminisztráció: " + adminUrl;
   if (dateMatch && timeMatch) {
     const start = Utilities.parseDate(dateMatch[1]+" "+timeMatch[1], TZ, "yyyy-MM-dd HH:mm");
-    return createBlockingEvent(order, start, new Date(start.getTime()+duration*3600000), title, "");
+    const end = new Date(start.getTime()+duration*3600000);
+    const event = cal.createEvent(title, start, end, { location:extractLocation(order.summary), description:description });
+    event.setColor(CalendarApp.EventColor.RED);
+    event.setTransparency(CalendarApp.EventTransparency.OPAQUE);
+    return event;
   }
   const day = dateMatch ? Utilities.parseDate(dateMatch[1]+" 12:00", TZ, "yyyy-MM-dd HH:mm") : new Date();
   const event = cal.createAllDayEvent(title, day, { location:extractLocation(order.summary), description:description+(dateMatch?"\n\nAz ügyfél napot jelölt, pontos kezdési időt nem adott meg.":"\n\nAz ügyfél nem adott meg konkrét dátumot. Ez adminisztrációs emlékeztető, nem vállalt időpont.") });
@@ -205,6 +209,10 @@ function adminAccept(data) {
   const event=order.tentativeEventId?cal.getEventById(order.tentativeEventId):null;
   if(!event)throw new Error("A függő naptáresemény nem található.");
   if(event.isAllDayEvent())return page("Még nincs pontos időpont.","<p>Először adj meg egy dátumot és kezdést az „Új időpontot ajánlok” résznél.</p>");
+  const conflict = cal.getEvents(event.getStartTime(),event.getEndTime()).some(other =>
+    other.getId() !== event.getId() && other.getTransparency() !== CalendarApp.EventTransparency.TRANSPARENT
+  );
+  if (conflict) return page("Az időpont ütközik egy másik naptáreseménnyel.","<p>Adj meg egy másik időpontot az ajánlatkérő adatlapján.</p>");
   event.setTitle("DHC | VISSZAIGAZOLT | "+order.name);
   event.setColor(CalendarApp.EventColor.GREEN);
   event.setDescription("DHC – VISSZAIGAZOLT MUNKA\n\n"+order.summary+(order.proposal?"\n\nVégleges időpont:\n"+formatProposal(order.proposal):""));
