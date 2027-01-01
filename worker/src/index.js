@@ -80,7 +80,7 @@ export default {
       return json({ error: "Origin not allowed" }, 403, headers);
     }
     if (req.method !== "POST") return json({ error: "Not found" }, 404, headers);
-    if (headers["Access-Control-Allow-Origin"] === "null" && !(req.method === "POST" && url.pathname === "/api/booking-sync")) {
+    if (headers["Access-Control-Allow-Origin"] === "null") {
       return json({ error: "Origin not allowed" }, 403, headers);
     }
 
