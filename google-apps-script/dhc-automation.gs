@@ -218,8 +218,9 @@ function adminAccept(data) {
     if (conflict) return page("Az időpont ütközik egy másik naptáreseménnyel.","<p>Adj meg egy másik időpontot az ajánlatkérő adatlapján.</p>");
     event.setTitle("DHC | VISSZAIGAZOLT | " + order.name);
     event.setColor(CalendarApp.EventColor.GREEN);
+    const adminUrl = ScriptApp.getService().getUrl() + "?mode=admin&id=" + encodeURIComponent(order.id) + "&token=" + encodeURIComponent(order.token);
     event.setDescription("DHC – VISSZAIGAZOLT MUNKA\n\n" + order.summary +
-      (order.proposal ? "\n\nVégleges időpont:\n" + formatProposal(order.proposal) : ""));
+      (order.proposal ? "\n\nVégleges időpont:\n" + formatProposal(order.proposal) : "") + "\n\nAdminisztráció: " + adminUrl);
     order.status = "confirmed";
     order.confirmedAt = new Date().toISOString();
     order.calendarEventId = event.getId();
