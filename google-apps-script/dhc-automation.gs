@@ -203,29 +203,44 @@ function propose(data) {
 function adminAccept(data) {
   const order = getOrder(data.id,data.token);
   if (!order) return page("Érvénytelen vagy lejárt hivatkozás.","");
-  if (order.status==="confirmed") return page("A munkát már visszaigazoltuk.","<p>Az esemény már végleges a DHC naptárában.</p>");
-  const cal=CalendarApp.getCalendarById(CALENDAR_ID);
-  if(!cal)throw new Error("A DHC naptár nem érhető el.");
-  const event=order.tentativeEventId?cal.getEventById(order.tentativeEventId):null;
-  if(!event)throw new Error("A függő naptáresemény nem található.");
-  if(event.isAllDayEvent())return page("Még nincs pontos időpont.","<p>Először adj meg egy dátumot és kezdést az „Új időpontot ajánlok” résznél.</p>");
-  const conflict = cal.getEvents(event.getStartTime(),event.getEndTime()).some(other =>
-    other.getId() !== event.getId() && other.getTransparency() !== CalendarApp.EventTransparency.TRANSPARENT
-  );
-  if (conflict) return page("Az időpont ütközik egy másik naptáreseménnyel.","<p>Adj meg egy másik időpontot az ajánlatkérő adatlapján.</p>");
-  event.setTitle("DHC | VISSZAIGAZOLT | "+order.name);
-  event.setColor(CalendarApp.EventColor.GREEN);
-  event.setDescription("DHC – VISSZAIGAZOLT MUNKA\n\n"+order.summary+(order.proposal?"\n\nVégleges időpont:\n"+formatProposal(order.proposal):""));
-  order.status="confirmed"; order.confirmedAt=new Date().toISOString(); order.calendarEventId=event.getId();
-  PROP.setProperty("DHC_ORDER_"+order.id,JSON.stringify(order));
-  GmailApp.sendEmail(order.email,"DHC | Munkája visszaigazolva",
-    "Kedves "+order.name+"!\n\nÖrömmel visszaigazoljuk a takarítás időpontját:\n"+
-    "Dátum: "+Utilities.formatDate(event.getStartTime(),TZ,"yyyy.MM.dd.")+
-    "\nKezdés: "+Utilities.formatDate(event.getStartTime(),TZ,"HH:mm")+
-    "\nVárható időtartam: "+Math.round((event.getEndTime().getTime()-event.getStartTime().getTime())/3600000)+" óra"+
-    "\n\nDHC Dirty House Cleaning\n+36 70 857 6483",
-    {name:"DHC Dirty House Cleaning",replyTo:ADMIN_EMAIL});
-  return page("A munkát visszaigazoltad.","<p>A naptáresemény zöldre váltott, az ügyfélnek elküldtük a visszaigazolást.</p>");
+  const cal = CalendarApp.getCalendarById(CALENDAR_ID);
+  if (!cal) throw new Error("A DHC naptár nem érhető el.");
+  const eventId = order.calendarEventId || order.tentativeEventId;
+  const event = eventId ? cal.getEventById(eventId) : null;
+  if (!event) throw new Error("A függő naptáresemény nem található.");
+  if (order.status !== "confirmed") {
+    if (event.isAllDayEvent()) return page("Még nincs pontos időpont.","<p>Először adj meg egy dátumot és kezdést az „Új időpontot ajánlok” résznél.</p>");
+    if (event.getStartTime() <= new Date()) return page("Ez az időpont már elmúlt.","<p>Adj meg egy jövőbeli időpontot az ajánlatkérő adatlapján.</p>");
+    const conflict = cal.getEvents(event.getStartTime(),event.getEndTime()).some(other =>
+      other.getId() !== event.getId() && other.getTransparency() !== CalendarApp.EventTransparency.TRANSPARENT
+    );
+    if (conflict) return page("Az időpont ütközik egy másik naptáreseménnyel.","<p>Adj meg egy másik időpontot az ajánlatkérő adatlapján.</p>");
+    event.setTitle("DHC | VISSZAIGAZOLT | " + order.name);
+    event.setColor(CalendarApp.EventColor.GREEN);
+    event.setDescription("DHC – VISSZAIGAZOLT MUNKA\\n\\n" + order.summary +
+      (order.proposal ? "\\n\\nVégleges időpont:\\n" + formatProposal(order.proposal) : ""));
+    order.status = "confirmed";
+    order.confirmedAt = new Date().toISOString();
+    order.calendarEventId = event.getId();
+    PROP.setProperty("DHC_ORDER_" + order.id, JSON.stringify(order));
+  }
+  if (!order.confirmationEmailSent) {
+    try {
+      GmailApp.sendEmail(order.email,"DHC | Munkája visszaigazolva",
+        "Kedves " + order.name + "!\\n\\nÖrömmel visszaigazoljuk a takarítás időpontját:\\n" +
+        "Dátum: " + Utilities.formatDate(event.getStartTime(),TZ,"yyyy.MM.dd.") +
+        "\\nKezdés: " + Utilities.formatDate(event.getStartTime(),TZ,"HH:mm") +
+        "\\nVárható időtartam: " + Math.round((event.getEndTime().getTime()-event.getStartTime().getTime())/3600000) + " óra" +
+        "\\n\\nDHC Dirty House Cleaning\\n+36 70 857 6483",
+        {name:"DHC Dirty House Cleaning",replyTo:ADMIN_EMAIL});
+      order.confirmationEmailSent = true;
+      PROP.setProperty("DHC_ORDER_" + order.id, JSON.stringify(order));
+    } catch (mailError) {
+      console.error("DHC ügyfél-visszaigazolás nem ment ki: " + mailError);
+      return page("A munka rögzítve, de az e-mail küldése sikertelen.","<p>A naptáresemény zöld. Nyisd meg újra ezt az adatlapot, és próbáld meg ismét az e-mail küldését.</p>");
+    }
+  }
+  return page("A munkát visszaigazoltad.","<p>A naptáresemény zöld, az ügyfélnek elküldtük a visszaigazolást.</p>");
 }
 
 function acceptConfirmationPage(order, token) {
